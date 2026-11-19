@@ -21,6 +21,9 @@ def noepyLoadModel(data, mdlList):
     ctx = rapi.rpgCreateContext()
     # MMD is left-handed (models face -Z): negate Z so the model faces +Z
     rapi.rpgSetTransform(NoeMat43((NoeVec3((1.0, 0.0, 0.0)), NoeVec3((0.0, 1.0, 0.0)), NoeVec3((0.0, 0.0, -1.0)), NoeVec3((0.0, 0.0, 0.0)))))
+    # the mirror turns MMD's clockwise front faces counter-clockwise the wrong way round:
+    # wind them backward so front faces stay front faces (face culling)
+    rapi.rpgSetOption(noesis.RPGOPT_TRIWINDBACKWARD, 1)
     parser = MikuMikuDance_PMD(data)
     parser.parse_file()
     mdl = rapi.rpgConstructModel()
@@ -88,6 +91,9 @@ class MikuMikuDance_PMD(SanaeObject):
             else:
                 color = NoeVec4.fromBytes(rgba)
                 material.setDiffuseColor(color)
+            # PMD has no double-sided flag: MMD draws materials with alpha below 1 without culling
+            if NoeVec4.fromBytes(rgba)[3] < 1.0:
+                material.flags |= noesis.NMATFLAG_TWOSIDED
             self.matList.append(material)
 
             matInfo.append([matName, numIdx, rgba])
