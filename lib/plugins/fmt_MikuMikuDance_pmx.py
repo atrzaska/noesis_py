@@ -6,7 +6,9 @@ from inc_noesis import *
 import struct
 import noesis
 import rapi
-from inc_mmd import MmdBone, loadVmdAnim, vmdPath
+from inc_mmd import MmdBone, loadVmdAnim, vmdPath, writeVmd, vmdSafeNames
+import os
+import shutil
 
 ENCODINGS = {
     0: 'UTF16',
@@ -55,6 +57,10 @@ def registerNoesisTypes():
     noesis.setHandlerTypeCheck(handle, checkType)
     noesis.setHandlerLoadModel(handle, loadModel)
     noesis.addOption(handle, "-pmxvmd", "VMD motion to load with the PMX model (without it, a prompt asks for one).", noesis.OPTFLAG_WANTARG)
+    noesis.setHandlerWriteModel(handle, writeModel)
+    # VMD motions are only written here (the PMX/PMD loaders read them with -pmxvmd or a prompt)
+    vmd = noesis.register('MikuMikuDance Motion', '.vmd')
+    noesis.setHandlerWriteAnim(vmd, writeAnim)
     return 1
 
 def checkType(data):
@@ -271,7 +277,7 @@ class PmxLoader:
             memo = self.readText()
             matFaceCount = bs.readInt()
 
-            material = NoeMaterial(name, textures[textureIndex])
+            material = NoeMaterial(name, textures[textureIndex] if 0 <= textureIndex < len(textures) else "")
             if drawingModeFlag & 0x01:
                 # MMD's "double-sided" drawing flag
                 material.flags |= noesis.NMATFLAG_TWOSIDED
@@ -487,3 +493,193 @@ class PmxLoader:
             for i in range(softBodyCount):
                 # TODO: read soft bodies
                 pass
+
+
+# ---- writing ----
+# PMX 2.0, UTF-16: one vertex list, one material per mesh, bones resting at their bind origins
+# without rotation (PMX has no bone orientations; VMD keys are written for that rest pose), no
+# IK, append, morphs, rigid bodies or joints. Undoes the loader's conventions: Z negated and the
+# triangles wound the other way.
+
+PMX_BONE_FLAGS = BONEFLAG_CAN_ROTATE | BONEFLAG_CAN_TRANSLATE | BONEFLAG_IS_VISIBLE | BONEFLAG_CAN_MANIPULATE
+
+
+def pmxText(text):
+    data = text.encode('utf-16-le')
+    return struct.pack('<i', len(data)) + data
+
+
+def indexSize(count, unsigned=False):
+    if unsigned:
+        return 1 if count <= 0xFF else 2 if count <= 0xFFFF else 4
+    return 1 if count <= 0x7F else 2 if count <= 0x7FFF else 4
+
+
+def packIndex(value, size, unsigned=False):
+    fmt = {1: 'b', 2: 'h', 4: 'i'}[size]
+    return struct.pack('<' + (fmt.upper() if unsigned else fmt), value)
+
+
+def exportTexture(name, texByName, outDir):
+    """The file name the PMX refers to for a material's texture, written next to the output:
+    copied from the source folder when it is there, else the model's (or a found) texture as
+    PNG; the name as given when neither exists."""
+    if not name:
+        return ""
+    rel = name.replace('\\', '/')
+    inDir = rapi.getDirForFilePath(rapi.getInputName() or "")
+    src = os.path.join(inDir, rel) if inDir else ""
+    if src and os.path.isfile(src):
+        dst = os.path.join(outDir, rel)
+        if os.path.abspath(src) != os.path.abspath(dst):
+            if os.path.dirname(dst) and not os.path.isdir(os.path.dirname(dst)):
+                os.makedirs(os.path.dirname(dst))
+            shutil.copyfile(src, dst)
+        return rel
+    stem = os.path.splitext(rel)[0]
+    tex = texByName.get(rel.lower()) or texByName.get(stem.lower()) or texByName.get(os.path.basename(stem).lower())
+    if tex is None:
+        tex = rapi.loadExternalTex(stem)
+    if tex is None:
+        print("pmx: texture %s not found; referenced by name only" % name)
+        return rel
+    out = os.path.basename(stem) + ".png"
+    noesis.saveImageRGBA(os.path.join(outDir, out), tex)
+    return out
+
+
+def writeModel(mdl, bs):
+    outName = rapi.getOutputName() or "model.pmx"
+    outDir = os.path.dirname(os.path.abspath(outName))
+    modelName = os.path.splitext(os.path.basename(outName))[0]
+    bones = list(mdl.bones or [])
+    boneSlot = dict((b.index, i) for i, b in enumerate(bones))
+    if not bones:
+        bones = [NoeBone(0, "Root", NoeMat43(), None, -1)]
+    matByName = dict((m.name, m) for m in mdl.modelMats.matList) if mdl.modelMats else {}
+    texByName = {}
+    if mdl.modelMats:
+        for t in mdl.modelMats.texList:
+            texByName[t.name.replace('\\', '/').lower()] = t
+
+    # vertices and faces, one material per mesh
+    vertexData = []
+    faces = []
+    materials = []
+    base = 0
+    for mesh in mdl.meshes:
+        positions, normals, uvs = mesh.positions, mesh.normals, mesh.uvs
+        weights = mesh.weights
+        for v in range(len(positions)):
+            p = positions[v]
+            nrm = normals[v] if v < len(normals) else (0.0, 0.0, 1.0)
+            uv = uvs[v] if v < len(uvs) else (0.0, 0.0, 0.0)
+            pairs = []
+            if weights and v < len(weights):
+                w = weights[v]
+                pairs = [(boneSlot.get(i, 0) if mdl.bones else 0, x) for i, x in zip(w.indices, w.weights) if x > 0.0]
+                pairs.sort(key=lambda a: -a[1])
+                pairs = pairs[:4]
+            if not pairs:
+                pairs = [(0, 1.0)]
+            total = sum(x for _, x in pairs)
+            pairs = [(i, x / total) for i, x in pairs]
+            vertexData.append(((p[0], p[1], -p[2]), (nrm[0], nrm[1], -nrm[2]), (uv[0], uv[1]), pairs))
+        idx = mesh.indices
+        tris = len(idx) // 3
+        for t in range(tris):
+            a, b, c = idx[t * 3], idx[t * 3 + 1], idx[t * 3 + 2]
+            faces.append((base + a, base + c, base + b))
+        base += len(positions)
+        materials.append((mesh.matName or mesh.name, matByName.get(mesh.matName), tris * 3))
+
+    texNames = []
+    matTex = []
+    for name, mat, count in materials:
+        rel = exportTexture(getattr(mat, "texName", "") or "", texByName, outDir)
+        if rel and rel not in texNames:
+            texNames.append(rel)
+        matTex.append(texNames.index(rel) if rel else -1)
+
+    vSize = indexSize(len(vertexData), True)
+    tSize = indexSize(len(texNames))
+    mSize = indexSize(len(materials))
+    bSize = indexSize(len(bones))
+    out = []
+    out.append(b'PMX ' + struct.pack('<fB', 2.0, 8))
+    out.append(struct.pack('<8B', 0, 0, vSize, tSize, mSize, bSize, 1, 1))
+    out.append(pmxText(modelName) + pmxText(modelName) + pmxText("") + pmxText(""))
+
+    out.append(struct.pack('<i', len(vertexData)))
+    for pos, nrm, uv, pairs in vertexData:
+        rec = struct.pack('<8f', pos[0], pos[1], pos[2], nrm[0], nrm[1], nrm[2], uv[0], uv[1])
+        if len(pairs) == 1:
+            rec += b'\0' + packIndex(pairs[0][0], bSize)
+        elif len(pairs) == 2:
+            rec += b'\1' + packIndex(pairs[0][0], bSize) + packIndex(pairs[1][0], bSize) + struct.pack('<f', pairs[0][1])
+        else:
+            pairs = pairs + [(0, 0.0)] * (4 - len(pairs))
+            rec += b'\2' + b''.join(packIndex(i, bSize) for i, _ in pairs) + struct.pack('<4f', *[x for _, x in pairs])
+        rec += struct.pack('<f', 1.0) # edge scale
+        out.append(rec)
+
+    out.append(struct.pack('<i', len(faces) * 3))
+    for a, b, c in faces:
+        out.append(packIndex(a, vSize, True) + packIndex(b, vSize, True) + packIndex(c, vSize, True))
+
+    out.append(struct.pack('<i', len(texNames)))
+    for t in texNames:
+        out.append(pmxText(t))
+
+    out.append(struct.pack('<i', len(materials)))
+    for (name, mat, count), tex in zip(materials, matTex):
+        d = getattr(mat, "diffuseColor", None) or NoeVec4((1.0, 1.0, 1.0, 1.0))
+        flags = 0x02 | 0x04 | 0x08 # ground shadow, self shadow map, self shadow
+        if getattr(mat, "flags", 0) & noesis.NMATFLAG_TWOSIDED:
+            flags |= 0x01
+        out.append(pmxText(name) + pmxText(name))
+        out.append(struct.pack('<4f3ff3f', d[0], d[1], d[2], d[3], 0.0, 0.0, 0.0, 5.0, d[0] * 0.5, d[1] * 0.5, d[2] * 0.5))
+        out.append(struct.pack('<B4ff', flags, 0.0, 0.0, 0.0, 1.0, 0.0)) # no edge
+        out.append(packIndex(tex, tSize) + packIndex(-1, tSize) + struct.pack('<BB', 0, 0) + packIndex(-1, tSize))
+        out.append(pmxText("") + struct.pack('<i', count))
+
+    # bones: rest at the bind origins (Z negated), tail at the first child
+    children = {}
+    for i, b in enumerate(bones):
+        p = boneSlot.get(b.parentIndex, -1) if b.parentIndex >= 0 else -1
+        if p >= 0:
+            children.setdefault(p, i)
+    names = vmdSafeNames([b.name for b in bones])
+    out.append(struct.pack('<i', len(bones)))
+    for i, b in enumerate(bones):
+        o = b.getMatrix()[3]
+        parent = boneSlot.get(b.parentIndex, -1) if b.parentIndex >= 0 else -1
+        child = children.get(i)
+        flags = PMX_BONE_FLAGS | (BONEFLAG_TAILPOS_IS_BONE if child is not None else 0)
+        rec = pmxText(names[i]) + pmxText(names[i]) + struct.pack('<3f', o[0], o[1], -o[2])
+        rec += packIndex(parent, bSize) + struct.pack('<iH', 0, flags)
+        rec += packIndex(child, bSize) if child is not None else struct.pack('<3f', 0.0, 0.0, 0.0)
+        out.append(rec)
+
+    out.append(struct.pack('<i', 0)) # morphs
+    # display frames: MMD's special Root (the first bone) and 表情 (expressions), then the bones
+    out.append(struct.pack('<i', 3))
+    out.append(pmxText("Root") + pmxText("Root") + struct.pack('<Bi', 1, 1) + b'\0' + packIndex(0, bSize))
+    out.append(pmxText("\u8868\u60c5") + pmxText("Exp") + struct.pack('<Bi', 1, 0))
+    out.append(pmxText("Bones") + pmxText("Bones") + struct.pack('<Bi', 0, len(bones) - 1))
+    for i in range(1, len(bones)):
+        out.append(b'\0' + packIndex(i, bSize))
+    out.append(struct.pack('<i', 0)) # rigid bodies
+    out.append(struct.pack('<i', 0)) # joints
+    bs.writeBytes(b''.join(out))
+    print("pmx: %d vertices, %d triangles, %d materials, %d textures, %d bones" % (len(vertexData), len(faces), len(materials), len(texNames), len(bones)))
+    return 1
+
+
+def writeAnim(anims, bs):
+    if not anims:
+        return 0
+    name = os.path.splitext(os.path.basename(rapi.getOutputName() or "motion.vmd"))[0]
+    writeVmd(anims, bs, name)
+    return 1
+

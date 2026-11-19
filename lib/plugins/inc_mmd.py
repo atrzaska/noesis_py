@@ -527,3 +527,268 @@ def loadVmdAnim(bones, path, noeBones, tag):
     if anim is not None:
         print("%s: motion %s: %d frames, %d of %d bones keyed by name" % (tag, name, baker.frameCount, baker.keyedBones, len(bones)))
     return anim
+
+
+# ---- writing VMD motions ----
+# A NoeAnim (frameMats) or NoeKeyFramedAnim is sampled at 30 fps into world transforms, which
+# are re-expressed for an MMD skeleton whose bones rest at the same positions with no rotation
+# (what the PMX writer writes): with bind world B and animated world W of a bone, the MMD bone
+# moves with A = W * B^-1 * T(B.origin), i.e. rotation W.R * B.R^T, origin W.t. The VMD key is
+# A relative to its parent's A, its translation minus the rest offset, mirrored back to MMD's
+# space (Z negated). Transforms below are (R, t) pairs, R a textbook 3x3 matrix whose rows are
+# a NoeMat43's first three vectors (p' = R p + t), composed parent * local.
+
+VMD_LINEAR = (bytes(bytearray([20] * 8 + [107] * 8))) * 4
+
+
+def rtFromMat(m):
+    return ([[m[r][0], m[r][1], m[r][2]] for r in range(3)], [m[3][0], m[3][1], m[3][2]])
+
+
+def rtMul(a, b):
+    Ra, ta = a
+    Rb, tb = b
+    R = [[Ra[i][0] * Rb[0][j] + Ra[i][1] * Rb[1][j] + Ra[i][2] * Rb[2][j] for j in range(3)] for i in range(3)]
+    t = [ta[i] + Ra[i][0] * tb[0] + Ra[i][1] * tb[1] + Ra[i][2] * tb[2] for i in range(3)]
+    return R, t
+
+
+def rtInv(a):
+    R, t = a
+    Rt = [[R[j][i] for j in range(3)] for i in range(3)]
+    return Rt, [-(Rt[i][0] * t[0] + Rt[i][1] * t[1] + Rt[i][2] * t[2]) for i in range(3)]
+
+
+def quatFromR(R):
+    """Textbook quaternion (x, y, z, w) of a rotation matrix."""
+    tr = R[0][0] + R[1][1] + R[2][2]
+    if tr > 0.0:
+        s = math.sqrt(tr + 1.0) * 2.0
+        q = ((R[2][1] - R[1][2]) / s, (R[0][2] - R[2][0]) / s, (R[1][0] - R[0][1]) / s, 0.25 * s)
+    elif R[0][0] > R[1][1] and R[0][0] > R[2][2]:
+        s = math.sqrt(1.0 + R[0][0] - R[1][1] - R[2][2]) * 2.0
+        q = (0.25 * s, (R[0][1] + R[1][0]) / s, (R[0][2] + R[2][0]) / s, (R[2][1] - R[1][2]) / s)
+    elif R[1][1] > R[2][2]:
+        s = math.sqrt(1.0 + R[1][1] - R[0][0] - R[2][2]) * 2.0
+        q = ((R[0][1] + R[1][0]) / s, 0.25 * s, (R[1][2] + R[2][1]) / s, (R[0][2] - R[2][0]) / s)
+    else:
+        s = math.sqrt(1.0 + R[2][2] - R[0][0] - R[1][1]) * 2.0
+        q = ((R[0][2] + R[2][0]) / s, (R[1][2] + R[2][1]) / s, 0.25 * s, (R[1][0] - R[0][1]) / s)
+    return qnormalize(q)
+
+
+def rFromQuat(q):
+    x, y, z, w = q
+    return [[1 - 2 * (y * y + z * z), 2 * (x * y - z * w), 2 * (x * z + y * w)],
+            [2 * (x * y + z * w), 1 - 2 * (x * x + z * z), 2 * (y * z - x * w)],
+            [2 * (x * z - y * w), 2 * (y * z + x * w), 1 - 2 * (x * x + y * y)]]
+
+
+def bindLocals(bones):
+    """Each bone's bind transform relative to its parent (by list position), and the worlds."""
+    worlds = [rtFromMat(b.getMatrix()) for b in bones]
+    byIndex = dict((b.index, i) for i, b in enumerate(bones))
+    parents = [byIndex.get(b.parentIndex, -1) if b.parentIndex >= 0 else -1 for b in bones]
+    locals_ = [rtMul(rtInv(worlds[p]), worlds[i]) if p >= 0 else worlds[i] for i, p in enumerate(parents)]
+    return locals_, worlds, parents
+
+
+def keySample(keys, t, value):
+    """A NoeKeyFramedValue list at time t: linear between keys, `value` turns a key's value into
+    a list of floats; quaternions interpolate component-wise, renormalized, the shorter way."""
+    if t <= keys[0].time:
+        return value(keys[0].value)
+    if t >= keys[-1].time:
+        return value(keys[-1].value)
+    lo, hi = 0, len(keys) - 1
+    while hi - lo > 1:
+        mid = (lo + hi) // 2
+        if keys[mid].time <= t:
+            lo = mid
+        else:
+            hi = mid
+    a, b = value(keys[lo].value), value(keys[hi].value)
+    span = keys[hi].time - keys[lo].time
+    s = (t - keys[lo].time) / span if span > 0 else 0.0
+    if len(a) == 4:
+        if sum(x * y for x, y in zip(a, b)) < 0.0:
+            b = [-x for x in b]
+        q = [x + (y - x) * s for x, y in zip(a, b)]
+        n = math.sqrt(sum(x * x for x in q)) or 1.0
+        return [x / n for x in q]
+    return [x + (y - x) * s for x, y in zip(a, b)]
+
+
+def sampleAnim(anim):
+    """(frames, locals) of an animation at 30 fps: locals[frame][bone] (R, t) relative to the
+    parent, for anim.bones."""
+    bones = anim.bones
+    n = len(bones)
+    bind, worlds, parents = bindLocals(bones)
+    if hasattr(anim, "kfBones"):
+        tracks = {}
+        start, end = None, None
+        for kb in anim.kfBones:
+            for keys in (kb.rotationKeys, kb.translationKeys):
+                if keys:
+                    start = keys[0].time if start is None else min(start, keys[0].time)
+                    end = keys[-1].time if end is None else max(end, keys[-1].time)
+            tracks[kb.boneIndex] = kb
+        if start is None:
+            return 1, [bind]
+        frames = int(round((end - start) * VMD_FPS)) + 1
+        out = []
+        for f in range(frames):
+            t = start + f / VMD_FPS
+            frame = list(bind)
+            for bi, kb in tracks.items():
+                if not 0 <= bi < n:
+                    continue
+                R, pos = bind[bi]
+                if kb.rotationKeys:
+                    q = keySample(kb.rotationKeys, t, lambda v: [v[0], v[1], v[2], v[3]])
+                    m = NoeQuat(q).toMat43()
+                    R = [[m[r][0], m[r][1], m[r][2]] for r in range(3)]
+                if kb.translationKeys:
+                    pos = keySample(kb.translationKeys, t, lambda v: [v[0], v[1], v[2]])
+                frame[bi] = (R, pos)
+            out.append(frame)
+        return frames, out
+    # a NoeAnim: parent-relative matrices per frame, resampled to 30 fps
+    rate = float(anim.frameRate) or VMD_FPS
+    count = anim.numFrames
+    mats = anim.frameMats
+    def local(f, b):
+        m = mats[f * n + b] if f * n + b < len(mats) else None
+        return rtFromMat(m) if m is not None else bind[b]
+    frames = int(round((count - 1) * VMD_FPS / rate)) + 1 if count > 0 else 1
+    out = []
+    for f in range(frames):
+        src = min(f * rate / VMD_FPS, count - 1)
+        f0 = int(src)
+        f1 = min(f0 + 1, count - 1)
+        s = src - f0
+        frame = []
+        for b in range(n):
+            a = local(f0, b)
+            if s <= 0.0 or f1 == f0:
+                frame.append(a)
+                continue
+            c = local(f1, b)
+            qa, qc = quatFromR(a[0]), quatFromR(c[0])
+            if sum(x * y for x, y in zip(qa, qc)) < 0.0:
+                qc = tuple(-x for x in qc)
+            q = qnormalize(tuple(x + (y - x) * s for x, y in zip(qa, qc)))
+            frame.append((rFromQuat(q), [x + (y - x) * s for x, y in zip(a[1], c[1])]))
+        out.append(frame)
+    return frames, out
+
+
+def vmdKeys(anim):
+    """{bone position: [(frame, pos, rot)]} in MMD's space, for a skeleton resting at the bind
+    origins without rotation; runs of equal keys are cut to their ends."""
+    bones = anim.bones
+    n = len(bones)
+    bind, bindWorlds, parents = bindLocals(bones)
+    frames, locs = sampleAnim(anim)
+    tracks = dict((b, []) for b in range(n))
+    for f in range(frames):
+        worlds = [None] * n
+        moved = [None] * n
+        for b in range(n):
+            p = parents[b]
+            worlds[b] = rtMul(worlds[p], locs[f][b]) if p >= 0 and worlds[p] is not None else locs[f][b]
+        for b in range(n):
+            BR = bindWorlds[b][0]
+            BRt = [[BR[j][i] for j in range(3)] for i in range(3)]
+            moved[b] = (rtMul((worlds[b][0], [0.0, 0.0, 0.0]), (BRt, [0.0, 0.0, 0.0]))[0], worlds[b][1])
+        for b in range(n):
+            p = parents[b]
+            if p >= 0:
+                R, t = rtMul(rtInv(moved[p]), moved[b])
+                rest = [bindWorlds[b][1][i] - bindWorlds[p][1][i] for i in range(3)]
+            else:
+                R, t = moved[b]
+                rest = bindWorlds[b][1]
+            pos = [t[i] - rest[i] for i in range(3)]
+            q = quatFromR(R)
+            # mirrored to MMD's space: Z negated, quaternion (-x, -y, z, w)
+            tracks[b].append((f, (pos[0], pos[1], -pos[2]), (-q[0], -q[1], q[2], q[3])))
+    out = {}
+    for b, keys in tracks.items():
+        kept = []
+        for i, k in enumerate(keys):
+            if i == 0 or i == len(keys) - 1 or not (sameKey(k, keys[i - 1]) and sameKey(k, keys[i + 1])):
+                kept.append(k)
+        out[b] = kept
+    return frames, out
+
+
+def sameKey(a, b, eps=1e-6):
+    return all(abs(x - y) <= eps for x, y in zip(a[1], b[1])) and \
+        (all(abs(x - y) <= eps for x, y in zip(a[2], b[2])) or all(abs(x + y) <= eps for x, y in zip(a[2], b[2])))
+
+
+def vmdSafeNames(names):
+    """Bone names a VMD can tell apart: VMD keys hold the first 15 Shift-JIS bytes of a name, so
+    names that only differ after that (j_ribon06_l_a_01_wj / _02_wj) get a short unique name:
+    the start of the name and a number. Both writers use this, so a written PMX and VMD match.
+    Names already distinct in 15 bytes (every MMD model's) are kept."""
+    cut = [sjisName(n, 15) for n in names]
+    counts = {}
+    for c in cut:
+        counts[c] = counts.get(c, 0) + 1
+    taken = set(c for c in cut if counts[c] == 1)
+    out = []
+    serial = 0
+    for n, c in zip(names, cut):
+        if counts[c] == 1:
+            out.append(n)
+            continue
+        while True:
+            serial += 1
+            tag = "_%d" % serial
+            # the longest start of the name that fits 15 bytes with the number (cut by
+            # characters, so no half characters)
+            k = len(n)
+            while k > 0 and len(sjisName(n[:k] + tag, 1000)) > 15:
+                k -= 1
+            name = n[:k] + tag
+            key = sjisName(name, 15)
+            if key not in taken:
+                taken.add(key)
+                out.append(name)
+                break
+    return out
+
+
+def writeVmd(anims, bs, modelName):
+    """The first animation as a VMD motion (bone keys only, linear). Every bone is also given an
+    IK-off key at frame 0, so a model with IK plays the baked pose instead of solving again."""
+    anim = anims[0]
+    if len(anims) > 1:
+        print("vmd: %d animations; a VMD holds one, writing %s" % (len(anims), anim.name))
+    frames, keys = vmdKeys(anim)
+    bones = anim.bones
+    names = vmdSafeNames([b.name for b in bones])
+    bs.writeBytes(b'Vocaloid Motion Data 0002' + b'\0' * 5)
+    bs.writeBytes(sjisName(modelName, 20).ljust(20, b'\0'))
+    records = []
+    for b, ks in keys.items():
+        name = sjisName(names[b], 15).ljust(15, b'\0')
+        for f, pos, rot in ks:
+            records.append(name + struct.pack('<I3f4f', f, pos[0], pos[1], pos[2], rot[0], rot[1], rot[2], rot[3]) + VMD_LINEAR)
+    bs.writeUInt(len(records))
+    for r in records:
+        bs.writeBytes(r)
+    for section in range(4): # morphs, camera, light, self shadow
+        bs.writeUInt(0)
+    bs.writeUInt(1) # one show/IK frame
+    bs.writeUInt(0)
+    bs.writeUByte(1)
+    bs.writeUInt(len(bones))
+    for n in names:
+        bs.writeBytes(sjisName(n, 20).ljust(20, b'\0'))
+        bs.writeUByte(0)
+    print("vmd: %s: %d frames, %d keys for %d bones" % (anim.name, frames, len(records), len(bones)))
+    return frames
