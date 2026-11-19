@@ -8,7 +8,7 @@ def registerNoesisTypes():
    handle = noesis.register("Virtual Fighter 5 Textures", ".bin")
    noesis.setHandlerTypeCheck(handle, noepyCheckType)
    noesis.setHandlerLoadRGBA(handle, noepyLoadRGBA)
-   noesis.logPopup()
+   #noesis.logPopup()
    return 1
 
 def noepyCheckType(data):
