@@ -54,8 +54,11 @@ Reading (Format Text Ver 1.0 .. 1.2):
   the faces are reversed. Units are kept. UVs are top-down, as in Noesis.
 - Textures (tex, aplane, bump) are loaded into the model's texture list (from the .mqoz, else
   next to the file), so they show and are written by exports.
-- The .mqx's openoesis block (written by this plugin): environment maps, envColor and the env
-  flip flags back on their materials (by name, else index), the cube map loaded as a texture.
+- The .mqx's material sidecar (SIDECAR_PLUGIN, written by this plugin in openoesis): every
+  attribute the written NoeMaterials had (openoesis.plugin.applyMaterialSidecar: the same schema
+  as glTF's OPENOESIS_material), over what the MQO material gave; the textures it names (cube
+  maps as .dds) are loaded. Needs openoesis: real Noesis has no openoesis.plugin and ignores it.
+  The env-map-only block (ENV_PLUGIN) of files written before is still read.
 
 Writing: "Metasequoia Document", Format Text Ver 1.0 in Shift-JIS (Ver 1.2 with "CodePage utf8"
 when a name can't be encoded in Shift-JIS), a Scene chunk, one material per Noesis material
@@ -71,13 +74,15 @@ one, unchanged, gets it back as read; one with a normal or specular map gets the
 (the normal map as bump, AlphaMode from Noesis' blending: 3 with a blend mode, 2 + AlphaCutOff
 with an alpha test, 1 without the default blend, else 3; Metallic / Roughness for PBR materials;
 the specular texture as the Specular mapping),
-a hidden object per morph frame, Eof. With bones, morphs or environment maps a .mqx is written
-next to it (IncludeXml): BoneSet2 bones at their bind positions with their weights (percent), the
-Morph plug-in's target lists, and an openoesis block (ENV_PLUGIN) with each material's environment
-map (MQO has no slot for one): the texture file, envColor and the env flip flags, by material index
-and name. Environment cube maps are written next to the output as .dds (all six faces; Noesis'
-texture export would write their first face as PNG). Metasequoia ignores the block. .mqoz writes
-the .mqo, .mqx and the textures as PNG (cube maps as .dds) into a zip.
+a hidden object per morph frame, Eof. With bones, morphs or (in openoesis) materials a .mqx is
+written next to it (IncludeXml): BoneSet2 bones at their bind positions with their weights
+(percent), the Morph plug-in's target lists, and in openoesis the material sidecar (SIDECAR_PLUGIN,
+JSON: every NoeMaterial attribute, so environment maps, blend modes, rim lighting, passes... come
+back; texture names as the written files). Environment cube maps are written next to the output as
+.dds (all six faces; Noesis' texture export would write their first face as PNG). Metasequoia
+ignores the sidecar. In real Noesis (no openoesis.plugin) there is no sidecar, and a log line names
+the material features MQO can't hold; in openoesis the export's loss report does. .mqoz writes the
+.mqo, .mqx and the textures as PNG (cube maps as .dds) into a zip.
 """
 from inc_noesis import *
 import noesis
@@ -91,11 +96,22 @@ import struct
 import zipfile
 import zlib
 import xml.etree.ElementTree as ET
+import json
+
+try:
+    # openoesis' extension API: the material sidecar (absent in real Noesis, where the .mqx gets
+    # no sidecar and the materials only what MQO and MaterialEx2 hold)
+    from openoesis import plugin as _oo
+except ImportError:
+    _oo = None
 
 DEFAULT_MATERIAL = "mqo_default"
 BONE_PLUGIN = "Plugin.56A31D20.71F282AB"
 MORPH_PLUGIN = "Plugin.56A31D20.C452C6DB"
-# openoesis' own .mqx plug-in data ("OPNO" "ENV1"): material environment maps, which MQO can't hold
+# openoesis' own .mqx plug-in data ("OPNO" "SID1"): the material sidecar (openoesis.plugin's
+# materialSidecar: every NoeMaterial attribute) as JSON, which Metasequoia ignores
+SIDECAR_PLUGIN = "Plugin.4F504E4F.53494431"
+# the env-map-only block ("OPNO" "ENV1") an earlier version wrote: still read
 ENV_PLUGIN = "Plugin.4F504E4F.454E5631"
 NTEXFLAG_CUBEMAP = 256
 MAX_SUBDIV_LEVELS = 3
@@ -441,7 +457,7 @@ def _localName(tag):
 def readMqx(data):
     """{"bones": [{id, name, parent, pos, weights: {(object id, vertex id): percent}}],
     "morphs": [(base object name, [target object names])]} of a .mqx (empty without one)."""
-    out = {"bones": [], "morphs": [], "env": []}
+    out = {"bones": [], "morphs": [], "env": [], "sidecar": None}
     if not data:
         return out
     try:
@@ -487,6 +503,11 @@ def readMqx(data):
                         pos = [float(b.get(k, "0")) for k in ("rtX", "rtY", "rtZ")]
                         out["bones"].append({"id": int(b.get("id", "0")), "name": b.get("name", ""),
                                              "parent": parent, "pos": pos, "weights": weights})
+        elif tag == SIDECAR_PLUGIN:
+            try:
+                out["sidecar"] = json.loads(plugin.text or "")
+            except ValueError as e:
+                print("mqo: the .mqx's material sidecar could not be read (%s)" % e)
         elif tag == ENV_PLUGIN:
             for mat in plugin:
                 if _localName(mat.tag) != "Material":
@@ -698,6 +719,7 @@ class MqoLoader(object):
         for k, mat in enumerate(doc["materials"]):
             self.matList.append(self.makeMaterial(mat, doc.get("ex2", {}).get(k)))
         self.applyEnvironment(mqx.get("env", []))
+        self.applySidecar(mqx.get("sidecar"))
         self.defaultMat = None
         # bones: Noesis indices by .mqx bone id
         self.bones = []
@@ -799,6 +821,35 @@ class MqoLoader(object):
         else:
             self.proj.append(None)
         return m
+
+    def applySidecar(self, sidecar):
+        """The .mqx's material sidecar (openoesis only): every attribute the written NoeMaterials
+        had, over what the MQO material gave (the materials keep their MQO names, which the
+        meshes use); the textures it names are loaded like the MQO's own."""
+        if _oo is None or sidecar is None:
+            return
+        names = [m.name for m in self.matList]
+        if not _oo.applyMaterialSidecar(sidecar, self.matList, self.texList):
+            return
+        attrs = ("texName", "nrmTexName", "specTexName", "envTexName", "occlTexName", "bumpTexName", "opacTexName")
+        seen = set()
+        todo = list(self.matList)
+        while todo:
+            m = todo.pop()
+            if id(m) in seen:
+                continue
+            seen.add(id(m))
+            for a in attrs:
+                name = getattr(m, a, None)
+                if isinstance(name, str) and name:
+                    tex = self.loadTexture(name)
+                    if tex is not None:
+                        setattr(m, a, tex.name)
+            nxt = getattr(m, "nextPass", None)
+            if isinstance(nxt, NoeMaterial):
+                todo.append(nxt)
+        for m, name in zip(self.matList, names):
+            m.name = name
 
     def applyEnvironment(self, envs):
         """The .mqx's environment maps (ENV_PLUGIN) on their materials: by name, else by index."""
@@ -1093,7 +1144,32 @@ class MqoLoader(object):
 
 # ---------------------------------------------------------------------------------- writing
 
+def reportLosses(mdl):
+    """What the .mqo/.mqx can't hold. In openoesis the sidecar keeps every material attribute:
+    the export's loss report gets the rest; in real Noesis a log line names the material
+    features MQO has no place for."""
+    if _oo is not None:
+        _oo.reportLosses(mdl, {"texture", "normal", "specular", "env", "bump", "opacity", "occlusion", "transparency",
+                               "blend", "alphatest", "twosided", "unlit", "pbr", "rim", "passes", "vertexColours",
+                               "morphs", "skeleton"})
+        return
+    mats = list(mdl.modelMats.matList) if mdl.modelMats else []
+    lost = []
+    for label, test in (("environment maps", lambda m: getattr(m, "envTexName", "")),
+                        ("blend modes", lambda m: getattr(m, "blendSrc", 0) or getattr(m, "blendDst", 0)),
+                        ("rim lighting", lambda m: getattr(m, "rimColor", None) is not None),
+                        ("extra passes", lambda m: getattr(m, "nextPass", None) is not None)):
+        n = sum(1 for m in mats if test(m))
+        if n:
+            lost.append("%s (%d materials)" % (label, n))
+    if mdl.anims:
+        lost.append("animations (%d)" % len(mdl.anims))
+    if lost:
+        noesis.logOutput("mqo: not representable: %s\n" % ", ".join(lost))
+
+
 def noepyWriteModel(mdl, bs):
+    reportLosses(mdl)
     outName = rapi.getOutputName() or "model.mqo"
     mqxName = os.path.splitext(os.path.basename(outName))[0] + ".mqx"
     text, encoding, mqx, cubes = documentText(mdl, None, mqxName)
@@ -1136,6 +1212,7 @@ def _sourceOnlyTextures(mdl):
 
 def noepyWriteModelZip(mdl, bs):
     """A zip with <name>.mqo, its .mqx and the model's textures as PNG."""
+    reportLosses(mdl)
     files = {}
     texList = mdl.modelMats.texList if mdl.modelMats else []
     for tex in texList:
@@ -1355,6 +1432,27 @@ def environmentMaps(mdl, mats, ref):
     return envs, sorted(cubes.items())
 
 
+TEX_ATTRS = ("texName", "nrmTexName", "specTexName", "envTexName", "occlTexName", "bumpTexName", "opacTexName")
+
+
+def materialSidecar(mdl, mats, ref, envs):
+    """The material sidecar of the written materials (openoesis only, else None): texture names
+    as the .mqo refers to the files (`ref`), environment cube maps as the .dds files written."""
+    if _oo is None or not mats:
+        return None
+    texList = list(mdl.modelMats.texList) if mdl.modelMats else []
+    sidecar = _oo.materialSidecar(mats, texList)
+    envFile = dict((i, file) for i, _, file, _, _, _ in envs)
+    for i, entry in enumerate(sidecar["materials"]):
+        attrs = entry.get("attributes", {})
+        for a in TEX_ATTRS:
+            if isinstance(attrs.get(a), str) and attrs[a]:
+                attrs[a] = ref(attrs[a])
+        if i in envFile:
+            attrs["envTexName"] = envFile[i]
+    return sidecar
+
+
 def documentText(mdl, texRef, mqxName):
     """(text, encoding, .mqx bytes or None, [(file, cube NoeTexture)] to write next to it) of the
     model as a Metasequoia document."""
@@ -1403,8 +1501,9 @@ def documentText(mdl, texRef, mqxName):
 
     bones = list(mdl.bones or [])
     envs, cubes = environmentMaps(mdl, mats, ref)
+    sidecar = materialSidecar(mdl, mats, ref, envs)
     out = ["Metasequoia Document", "Format Text Ver 1.0", ""]  # 1.1 below with Metasequoia 4 data
-    if bones or morphLists or envs:
+    if bones or morphLists or sidecar is not None:
         out += ['IncludeXml "%s"' % mqxName, ""]
     out += ["Scene {",
             "\tpos 0.0000 0.0000 1500.0000",
@@ -1474,14 +1573,14 @@ def documentText(mdl, texRef, mqxName):
         # names Shift-JIS can't hold: UTF-8 documents (Ver 1.2)
         text = re.sub("Format Text Ver 1\\.[01]\r\n", "Format Text Ver 1.2\r\nCodePage utf8\r\n", text, count=1)
         encoding = "utf-8"
-    mqx = mqxText(objects, bones, morphLists, os.path.splitext(mqxName)[0] + ".mqo", envs) \
-        if bones or morphLists or envs else None
+    mqx = mqxText(objects, bones, morphLists, os.path.splitext(mqxName)[0] + ".mqo", sidecar) \
+        if bones or morphLists or sidecar is not None else None
     return text, encoding, mqx, cubes
 
 
-def mqxText(objects, bones, morphLists, mqoName, envs=()):
+def mqxText(objects, bones, morphLists, mqoName, sidecar=None):
     """The .mqx: BoneSet2 (bind positions, weights in percent by object and vertex: their 1-based
-    indices), the Morph plug-in's target lists and the materials' environment maps (ENV_PLUGIN)."""
+    indices), the Morph plug-in's target lists and the material sidecar (SIDECAR_PLUGIN)."""
     def attr(s):
         return (s.replace("&", "&amp;").replace("<", "&lt;").replace(">", "&gt;").replace('"', "&quot;"))
     slot = dict((b.index, i) for i, b in enumerate(bones))
@@ -1534,15 +1633,10 @@ def mqxText(objects, bones, morphLists, mqoName, envs=()):
             lines.append("            </TargetList>")
         lines.append("        </MorphSet>")
         lines.append("    </%s>" % MORPH_PLUGIN)
-    if envs:
-        lines.append('    <%s name="openoesis">' % ENV_PLUGIN)
-        for index, name, file, color, flags, flags2 in envs:
-            env = '<Env tex="%s"' % attr(file)
-            if color is not None:
-                env += ' color="%s"' % ",".join(repr(c + 0.0) for c in color)
-            env += ' flags="%d" flags2="%d" />' % (flags, flags2)
-            lines.append('        <Material index="%d" name="%s">%s</Material>' % (index, attr(name), env))
-        lines.append("    </%s>" % ENV_PLUGIN)
+    if sidecar is not None:
+        data = json.dumps(sidecar, ensure_ascii=False, sort_keys=False)
+        lines.append('    <%s name="openoesis material sidecar"><![CDATA[%s]]></%s>' % (
+            SIDECAR_PLUGIN, data.replace("]]>", "]]]]><![CDATA[>"), SIDECAR_PLUGIN))
     lines.append("</MetasequoiaDocument>")
     return ("\r\n".join(lines) + "\r\n").encode("utf-8")
 
