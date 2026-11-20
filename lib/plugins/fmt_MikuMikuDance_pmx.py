@@ -520,32 +520,35 @@ def packIndex(value, size, unsigned=False):
     return struct.pack('<' + (fmt.upper() if unsigned else fmt), value)
 
 
+# extensions Noesis' texture export keeps (it has writers for them); others get ".png" added
+KEPT_TEX_EXTS = (".png", ".dds", ".tga", ".jpg", ".jpeg", ".bmp")
+
+
 def exportTexture(name, texByName, outDir):
-    """The file name the PMX refers to for a material's texture, written next to the output:
-    copied from the source folder when it is there, else the model's (or a found) texture as
-    PNG; the name as given when neither exists."""
+    """The file name the PMX refers to for a material's texture. The model's own textures are
+    written next to the output by Noesis' texture export (the name without its folder, ".png"
+    added unless it has an image extension), so they are only referenced; a texture file next
+    to the source that the model doesn't hold is copied (not with -notex). Otherwise the name
+    as given."""
     if not name:
         return ""
     rel = name.replace('\\', '/')
+    stem = os.path.splitext(rel)[0]
+    tex = texByName.get(rel.lower()) or texByName.get(stem.lower()) or texByName.get(os.path.basename(stem).lower())
+    if tex is not None:
+        out = os.path.basename(tex.name.replace('\\', '/'))
+        return out if os.path.splitext(out)[1].lower() in KEPT_TEX_EXTS else out + ".png"
     inDir = rapi.getDirForFilePath(rapi.getInputName() or "")
     src = os.path.join(inDir, rel) if inDir else ""
-    if src and os.path.isfile(src):
+    if src and os.path.isfile(src) and not noesis.optWasInvoked("-notex"):
         dst = os.path.join(outDir, rel)
         if os.path.abspath(src) != os.path.abspath(dst):
             if os.path.dirname(dst) and not os.path.isdir(os.path.dirname(dst)):
                 os.makedirs(os.path.dirname(dst))
             shutil.copyfile(src, dst)
         return rel
-    stem = os.path.splitext(rel)[0]
-    tex = texByName.get(rel.lower()) or texByName.get(stem.lower()) or texByName.get(os.path.basename(stem).lower())
-    if tex is None:
-        tex = rapi.loadExternalTex(stem)
-    if tex is None:
-        print("pmx: texture %s not found; referenced by name only" % name)
-        return rel
-    out = os.path.basename(stem) + ".png"
-    noesis.saveImageRGBA(os.path.join(outDir, out), tex)
-    return out
+    print("pmx: texture %s not found; referenced by name only" % name)
+    return rel
 
 
 def writeModel(mdl, bs):
