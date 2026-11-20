@@ -58,6 +58,7 @@ def registerNoesisTypes():
     noesis.setHandlerLoadModel(handle, loadModel)
     noesis.addOption(handle, "-pmxvmd", "VMD motion to load with the PMX model (without it, a prompt asks for one).", noesis.OPTFLAG_WANTARG)
     noesis.setHandlerWriteModel(handle, writeModel)
+    noesis.addOption(handle, "-pmxnosphere", "PMX export: no sphere maps from environment cube maps.", 0)
     # VMD motions are only written here (the PMX/PMD loaders read them with -pmxvmd or a prompt)
     vmd = noesis.register('MikuMikuDance Motion', '.vmd')
     noesis.setHandlerWriteAnim(vmd, writeAnim)
@@ -551,6 +552,130 @@ def exportTexture(name, texByName, outDir):
     return rel
 
 
+NTEXFLAG_CUBEMAP = 256
+SPHERE_SIZE = 256
+
+
+def cubeFaces(tex):
+    """The six faces of a cube map NoeTexture (Noesis' order +X -X +Y -Y +Z -Z, the base level
+    of each) as RGBA bytes; None if it isn't a cube map or can't be decoded."""
+    if not (tex.flags or 0) & NTEXFLAG_CUBEMAP:
+        return None
+    w, h, t, data = tex.width, tex.height, tex.pixelType, tex.pixelData
+    sizes = {noesis.NOESISTEX_DXT1: w * h // 2, noesis.NOESISTEX_DXT3: w * h, noesis.NOESISTEX_DXT5: w * h,
+             noesis.NOESISTEX_RGBA32: w * h * 4, noesis.NOESISTEX_RGB24: w * h * 3}
+    size = sizes.get(t)
+    if size is None or len(data) < size * 6:
+        return None
+    stride = len(data) // 6  # the faces may carry their mips
+    faces = []
+    for f in range(6):
+        face = bytes(data[f * stride:f * stride + size])
+        if t in (noesis.NOESISTEX_DXT1, noesis.NOESISTEX_DXT3, noesis.NOESISTEX_DXT5):
+            face = rapi.imageDecodeDXT(face, w, h, t)
+        elif t == noesis.NOESISTEX_RGB24:
+            face = rapi.imageDecodeRaw(face, w, h, "r8g8b8")
+        faces.append(bytes(face))
+    return w, h, faces
+
+
+def sampleCube(cube, x, y, z):
+    """The cube map's colour (0..1 floats, RGB) in direction (x, y, z), bilinear, with GL's
+    cube face conventions (as the preview's wgpu/GL cube textures)."""
+    w, h, faces = cube
+    ax, ay, az = abs(x), abs(y), abs(z)
+    if ax >= ay and ax >= az:
+        f, sc, tc, ma = (0, -z, -y, ax) if x > 0 else (1, z, -y, ax)
+    elif ay >= az:
+        f, sc, tc, ma = (2, x, z, ay) if y > 0 else (3, x, -z, ay)
+    else:
+        f, sc, tc, ma = (4, x, -y, az) if z > 0 else (5, -x, -y, az)
+    u = (sc / ma + 1.0) * 0.5 * w - 0.5
+    v = (tc / ma + 1.0) * 0.5 * h - 0.5
+    u0, v0 = int(u // 1), int(v // 1)
+    fu, fv = u - u0, v - v0
+    data = faces[f]
+    out = [0.0, 0.0, 0.0]
+    for du, dv, wt in ((0, 0, (1 - fu) * (1 - fv)), (1, 0, fu * (1 - fv)), (0, 1, (1 - fu) * fv), (1, 1, fu * fv)):
+        px = min(max(u0 + du, 0), w - 1)
+        py = min(max(v0 + dv, 0), h - 1)
+        i = (py * w + px) * 4
+        out[0] += data[i] * wt
+        out[1] += data[i + 1] * wt
+        out[2] += data[i + 2] * wt
+    return out[0] / 255.0, out[1] / 255.0, out[2] / 255.0
+
+
+def sphereMap(cube, envColor, flip, flipY, size=SPHERE_SIZE):
+    """An MMD sphere map (RGBA bytes, size x size) of an environment cube map, seen from the
+    front (Noesis' front view: camera on +Z looking at the model).
+
+    MMD looks a sphere map up by the view-space normal: u = n.x * 0.5 + 0.5, v = -n.y * 0.5 +
+    0.5 (its default shader), so pixel (u, v) stands for n = (2u - 1, 1 - 2v, sqrt(1 - x^2 -
+    y^2)). Its colour is what Noesis' per-pixel shader adds for that normal (get_env_color_ppl):
+    the cube in the reflected view direction reflect(-view, n), z negated with NMATFLAG_ENV_FLIP
+    and y with NMATFLAG2_ENV_FLIP_Y, times envColor.rgb and (1 - n.view * envColor.a). Written
+    as an additive sphere map (.spa mode), as the shader adds it. Outside the circle: black."""
+    er, eg, eb, ea = envColor
+    out = bytearray(size * size * 4)
+    for j in range(size):
+        ny = 1.0 - 2.0 * (j + 0.5) / size
+        for i in range(size):
+            nx = 2.0 * (i + 0.5) / size - 1.0
+            k = (j * size + i) * 4
+            out[k + 3] = 255
+            r2 = nx * nx + ny * ny
+            if r2 > 1.0:
+                continue
+            nz = (1.0 - r2) ** 0.5
+            rx, ry, rz = 2.0 * nz * nx, 2.0 * nz * ny, 2.0 * nz * nz - 1.0
+            if flip:
+                rz = -rz
+            if flipY:
+                ry = -ry
+            c = sampleCube(cube, rx, ry, rz)
+            fd = 1.0 - nz * ea
+            out[k] = min(255, int(c[0] * er * fd * 255.0 + 0.5))
+            out[k + 1] = min(255, int(c[1] * eg * fd * 255.0 + 0.5))
+            out[k + 2] = min(255, int(c[2] * eb * fd * 255.0 + 0.5))
+    return bytes(out)
+
+
+def sphereTexture(mat, texByName, outDir, done):
+    """The file name of the sphere map made from the material's environment cube map, written
+    next to the output (once per cube map and env parameters, through `done`), or "" if the
+    material has none."""
+    name = getattr(mat, "envTexName", "") or ""
+    if not isinstance(name, str) or not name:
+        return ""
+    rel = name.replace('\\', '/')
+    stem = os.path.splitext(rel)[0]
+    tex = texByName.get(rel.lower()) or texByName.get(stem.lower()) or texByName.get(os.path.basename(stem).lower())
+    if tex is None:
+        return ""
+    color = getattr(mat, "envColor", None)
+    color = tuple(color[i] for i in range(4)) if color is not None else (1.0, 1.0, 1.0, 0.8)
+    flip = bool((getattr(mat, "flags", 0) or 0) & noesis.NMATFLAG_ENV_FLIP)
+    flipY = bool((getattr(mat, "flags2", 0) or 0) & noesis.NMATFLAG2_ENV_FLIP_Y)
+    key = (tex.name, color, flip, flipY)
+    if key in done:
+        return done[key]
+    cube = cubeFaces(tex)
+    if cube is None:
+        done[key] = ""
+        return ""
+    base = os.path.splitext(os.path.basename(tex.name.replace('\\', '/')))[0] + "_sphere"
+    file, n = base + ".png", 1
+    while file in done.values():
+        n += 1
+        file = "%s%d.png" % (base, n)
+    rgba = sphereMap(cube, color, flip, flipY)
+    noesis.saveImageRGBA(os.path.join(outDir, file), NoeTexture(file, SPHERE_SIZE, SPHERE_SIZE, rgba, noesis.NOESISTEX_RGBA32))
+    print("pmx: sphere map %s from %s" % (file, tex.name))
+    done[key] = file
+    return file
+
+
 def writeModel(mdl, bs):
     outName = rapi.getOutputName() or "model.pmx"
     outDir = os.path.dirname(os.path.abspath(outName))
@@ -598,11 +723,17 @@ def writeModel(mdl, bs):
 
     texNames = []
     matTex = []
+    # environment cube maps as additive sphere maps (MMD's reflections), unless -notex/-pmxnosphere
+    spheres = not noesis.optWasInvoked("-notex") and not noesis.optWasInvoked("-pmxnosphere")
+    sphereDone = {}
     for name, mat, count in materials:
         rel = exportTexture(getattr(mat, "texName", "") or "", texByName, outDir)
         if rel and rel not in texNames:
             texNames.append(rel)
-        matTex.append(texNames.index(rel) if rel else -1)
+        sph = sphereTexture(mat, texByName, outDir, sphereDone) if spheres and mat is not None else ""
+        if sph and sph not in texNames:
+            texNames.append(sph)
+        matTex.append((texNames.index(rel) if rel else -1, texNames.index(sph) if sph else -1))
 
     vSize = indexSize(len(vertexData), True)
     tSize = indexSize(len(texNames))
@@ -643,7 +774,9 @@ def writeModel(mdl, bs):
         out.append(pmxText(name) + pmxText(name))
         out.append(struct.pack('<4f3ff3f', d[0], d[1], d[2], d[3], 0.0, 0.0, 0.0, 5.0, d[0] * 0.5, d[1] * 0.5, d[2] * 0.5))
         out.append(struct.pack('<B4ff', flags, 0.0, 0.0, 0.0, 1.0, 0.0)) # no edge
-        out.append(packIndex(tex, tSize) + packIndex(-1, tSize) + struct.pack('<BB', 0, 0) + packIndex(-1, tSize))
+        tex, sph = tex
+        # sphere mode 2: add (.spa)
+        out.append(packIndex(tex, tSize) + packIndex(sph, tSize) + struct.pack('<BB', 2 if sph >= 0 else 0, 0) + packIndex(-1, tSize))
         out.append(pmxText("") + struct.pack('<i', count))
 
     # bones: rest at the bind origins (Z negated), tail at the first child
