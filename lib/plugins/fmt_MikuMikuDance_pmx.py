@@ -10,6 +10,12 @@ from inc_mmd import MmdBone, loadVmdAnim, vmdPath, writeVmd, vmdSafeNames
 import os
 import shutil
 
+try:
+    # openoesis' extension API: the export's loss report (absent in real Noesis: a log line)
+    from openoesis import plugin as _oo
+except ImportError:
+    _oo = None
+
 ENCODINGS = {
     0: 'UTF16',
     1: 'UTF8'
@@ -676,6 +682,28 @@ def sphereTexture(mat, texByName, outDir, done):
     return file
 
 
+def reportLosses(mdl, spheres):
+    """What PMX can't hold: no normal/specular maps (one specular colour and power), MMD's own
+    blending, one uv set, no vertex colours; environment maps only as sphere maps."""
+    kept = {"texture", "transparency", "twosided", "skeleton"}
+    if spheres:
+        kept.add("env")
+    if _oo is not None:
+        _oo.reportLosses(mdl, kept)
+        return
+    mats = list(mdl.modelMats.matList) if mdl.modelMats else []
+    lost = []
+    for label, attr in (("normal maps", "nrmTexName"), ("specular maps", "specTexName"),
+                        ("environment maps", "envTexName" if not spheres else None)):
+        n = sum(1 for m in mats if attr and getattr(m, attr, ""))
+        if n:
+            lost.append("%s (%d materials)" % (label, n))
+    if mdl.anims:
+        lost.append("animations (%d, see the .vmd writer)" % len(mdl.anims))
+    if lost:
+        noesis.logOutput("pmx: not representable: %s\n" % ", ".join(lost))
+
+
 def writeModel(mdl, bs):
     outName = rapi.getOutputName() or "model.pmx"
     outDir = os.path.dirname(os.path.abspath(outName))
@@ -725,6 +753,7 @@ def writeModel(mdl, bs):
     matTex = []
     # environment cube maps as additive sphere maps (MMD's reflections), unless -notex/-pmxnosphere
     spheres = not noesis.optWasInvoked("-notex") and not noesis.optWasInvoked("-pmxnosphere")
+    reportLosses(mdl, spheres)
     sphereDone = {}
     for name, mat, count in materials:
         rel = exportTexture(getattr(mat, "texName", "") or "", texByName, outDir)
