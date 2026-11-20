@@ -10,10 +10,19 @@ Reading (Format Text Ver 1.0 .. 1.2):
   BVertex (binary vertex) chunks are read too; unknown chunks are skipped by brace matching.
 - Material: shader (1 = constant: unlit), vcol (vertex colours), dbls (double-sided), col, dif,
   amb, emi, spc, power, Metasequoia 4's amb_col / emi_col / spc_col, tex, aplane (alpha map:
-  the opacity texture), bump (height map: the bump texture). Noesis has no emission: the diffuse
-  colour is col * min(dif + emi, 1). Every parameter as read (reflect, refract, uid, ...) is
+  the opacity texture), bump (a height map: the bump texture; under the glTF shader the normal
+  map, as binzume/modelconv's glTF conversion takes it). Noesis has no emission: the diffuse
+  colour is col * min(dif + emi * max(emi_col), 1). Every parameter as read (reflect, refract,
+  uid, ...) is
   kept on the NoeMaterial as `mqoParams` (name -> value text), so writing the model back as
   .mqo restores what has no Noesis equivalent.
+- MaterialEx2 (Metasequoia 4; the syntax binzume/modelconv reads: per material shadertype,
+  shadername, shaderparam <n> { Name type value }, shadermapping <n> { "Map" "path" },
+  shadermappingparam "Map" <n> {...}): with the "glTF" shader, AlphaMode 1 is opaque (no default
+  blend), 2 a mask (alpha test at AlphaCutOff / AlphaCutoff), 3 blended; Extensions.Unlit is
+  unlit; Metallic / Roughness become Noesis' PBR metal and roughness (NMATFLAG_PBR_METAL when the
+  material has a normal map); the Specular (else SpecularColor) mapping is the specular texture.
+  Other shaders and parameters are kept as read and written back.
 - Projection mapping (proj_type 1 flat, 2 cylindrical, 3 spherical with proj_pos, proj_scale,
   proj_angle): the faces of such materials get UVs from their positions. The flat projection
   matches what Metasequoia stores (proj_scale is the half size of the projected square); the
@@ -29,7 +38,10 @@ Reading (Format Text Ver 1.0 .. 1.2):
   are no creases; -mqonosubdiv loads the control mesh), vertex, BVertex, vertexattr uid (vertex
   IDs for the .mqx), face (any number of vertices, fan-triangulated; 1- and 2-point faces are
   skipped unless lathed), V, M (none or -1: a default material), UV, COL (vertex colours, used by
-  vcol materials). depth (the object tree) and scale / rotation / translation are kept as they
+  vcol materials), N (Metasequoia 4's stored normals: a flag per corner, x y z for those with
+  bit 2; they replace the computed ones, mirrored with mirror copies, dropped when subdivided).
+  depth (the object tree) is not kept (objects become flat meshes), scale / rotation /
+  translation are kept as they
   are: they are the object's local axes for editing, the vertices are stored in model space
   (an object with a translation is not moved by it).
 - .mqx (IncludeXml, else <name>.mqx next to the file or in the .mqoz): bones (the Bone plug-in's
@@ -51,7 +63,12 @@ its meshes have vertex colours, tex / aplane / bump from texName / opacTexName /
 given: Noesis' texture export writes the model's textures next to the output and openoesis
 points the names at them; texture files next to the source that the model doesn't hold, as a
 PMX's, are copied, except with -notex; projections are written as their UVs), one object per mesh
-(welded positions, triangles with UVs and COL wound clockwise, identity local axes, no patch),
+(welded positions, triangles with UVs, COL and the normals as N() wound clockwise, identity local
+axes, depth 0, no patch), MaterialEx2 (Ver 1.1, with Metasequoia 4 data): a material read with
+one, unchanged, gets it back as read; one with a normal or specular map gets the glTF shader
+(the normal map as bump, AlphaMode from Noesis' blending: 3 with a blend mode, 2 + AlphaCutOff
+with an alpha test, 1 without the default blend, else 3; Metallic / Roughness for PBR materials;
+the specular texture as the Specular mapping),
 a hidden object per morph frame, Eof. With bones or morphs a .mqx is written next to it
 (IncludeXml): BoneSet2 bones at their bind positions with their weights (percent), the Morph
 plug-in's target lists. .mqoz writes the .mqo, .mqx and the textures as PNG into a zip.
@@ -234,7 +251,7 @@ def _skipChunk(lines, i):
 def parseDocument(text):
     """{"materials": [material dict], "objects": [object dict], "includeXml": name or None}."""
     lines = text.splitlines()
-    materials, objects, include = [], [], None
+    materials, objects, include, ex2 = [], [], None, {}
     i = 0
     while i < len(lines):
         s = lines[i].strip()
@@ -248,13 +265,94 @@ def parseDocument(text):
             include = m.group(1)
         elif re.match(r"Material\s+\d+\s*\{", s):
             i = _parseMaterials(lines, i, materials)
+        elif re.match(r"MaterialEx2\s+\d+\s*\{", s):
+            i = _parseMaterialEx2(lines, i, ex2)
         elif s.startswith("Object") and s.endswith("{"):
             m = re.match(r'Object\s+"(.*)"\s*\{', s)
             obj, i = _parseObject(lines, i, m.group(1) if m else "object")
             objects.append(obj)
         elif s.endswith("{"):
             i = _skipChunk(lines, i)
-    return {"materials": materials, "objects": objects, "includeXml": include}
+    return {"materials": materials, "objects": objects, "includeXml": include, "ex2": ex2}
+
+
+def _token(text):
+    """(first token, rest): a quoted string or a word."""
+    text = text.strip()
+    if text.startswith('"'):
+        end = text.find('"', 1)
+        if end > 0:
+            return text[1:end], text[end + 1:].strip()
+    parts = text.split(None, 1)
+    return (parts[0] if parts else ""), (parts[1] if len(parts) > 1 else "")
+
+
+def _typedValue(text):
+    """A shaderparam line: (name, type, value): int / float / bool / color (4 floats) / string."""
+    name, rest = _token(text)
+    kind, rest = _token(rest)
+    if kind == "int":
+        return name, kind, int(float(rest.split()[0])) if rest.split() else 0
+    if kind == "float":
+        return name, kind, float(rest.split()[0]) if rest.split() else 0.0
+    if kind == "bool":
+        v = (rest.split() or ["0"])[0].strip('"')
+        return name, kind, v in ("1", "true")
+    if kind == "color":
+        return name, kind, tuple((_floats(rest) + [0.0] * 4)[:4])
+    return name, kind, _token(rest)[0]
+
+
+def _parseMaterialEx2(lines, i, ex2):
+    """MaterialEx2 (Metasequoia 4, as binzume/modelconv reads it): per material index
+    {"type", "name", "params": [(name, type, value)], "mapping": [(name, path)],
+    "mappingParams": [(map name, [(name, type, value)])], "raw": the block's lines}."""
+    while i < len(lines):
+        s = lines[i].strip()
+        i += 1
+        if s.startswith("}"):
+            break
+        m = re.match(r"material\s+(\d+)\s*\{", s)
+        if not m:
+            if s.endswith("{"):
+                i = _skipChunk(lines, i)
+            continue
+        start = i - 1
+        ex = {"type": "", "name": "", "params": [], "mapping": [], "mappingParams": []}
+        while i < len(lines):
+            t = lines[i].strip()
+            i += 1
+            if t.startswith("}"):
+                break
+            key, rest = _token(t)
+            if key in ("shadertype", "shadername"):
+                ex["type" if key == "shadertype" else "name"] = _token(rest)[0]
+            elif key in ("shaderparam", "shadermapping", "shadermappingparam") and t.endswith("{"):
+                mapName = _token(rest)[0] if key == "shadermappingparam" else None
+                entries = []
+                while i < len(lines):
+                    e = lines[i].strip()
+                    i += 1
+                    if e.startswith("}"):
+                        break
+                    if not e:
+                        continue
+                    if key == "shadermapping":
+                        a, b = _token(e)
+                        entries.append((a, _token(b)[0]))
+                    else:
+                        entries.append(_typedValue(e))
+                if key == "shaderparam":
+                    ex["params"] += entries
+                elif key == "shadermapping":
+                    ex["mapping"] += entries
+                else:
+                    ex["mappingParams"].append((mapName, entries))
+            elif t.endswith("{"):
+                i = _skipChunk(lines, i)
+        ex["raw"] = [l.strip() for l in lines[start:i]]
+        ex2[int(m.group(1))] = ex
+    return i
 
 
 def _parseMaterials(lines, i, materials):
@@ -409,6 +507,26 @@ def _normalize(v):
     return (v[0] / n, v[1] / n, v[2] / n) if n > 0.0 else (0.0, 0.0, 1.0)
 
 
+def _faceNormals(value, count):
+    """A face's N(): count flags, then x y z for each corner whose flag has bit 2 (as
+    binzume/modelconv reads it); [normal or None per corner], or None without one."""
+    if not value:
+        return None
+    nums = value.split()
+    if len(nums) < count:
+        return None
+    flags = [int(float(x)) for x in nums[:count]]
+    rest = [float(x) for x in nums[count:]]
+    out, k = [], 0
+    for f in flags:
+        if f & 2 and k + 3 <= len(rest):
+            out.append((rest[k], rest[k + 1], rest[k + 2]))
+            k += 3
+        else:
+            out.append(None)
+    return out if any(n is not None for n in out) else None
+
+
 def _colorFromCol(value):
     """COL's unsigned 32-bit RGBA (red in the low byte) as 0..1 floats."""
     c = int(value) & 0xFFFFFFFF
@@ -556,8 +674,8 @@ class MqoLoader(object):
         self.texByName = {}
         self.vcol = []
         self.proj = []
-        for mat in doc["materials"]:
-            self.matList.append(self.makeMaterial(mat))
+        for k, mat in enumerate(doc["materials"]):
+            self.matList.append(self.makeMaterial(mat, doc.get("ex2", {}).get(k)))
         self.defaultMat = None
         # bones: Noesis indices by .mqx bone id
         self.bones = []
@@ -607,13 +725,17 @@ class MqoLoader(object):
         self.texByName[key] = tex
         return tex
 
-    def makeMaterial(self, mat):
+    def makeMaterial(self, mat, ex=None):
         name = mat["name"]
         fields = dict(mat["fields"])
         m = NoeMaterial(name, "")
         col = (_floats(fields.get("col")) + [1.0, 1.0, 1.0, 1.0])[:4]
         dif = float(fields.get("dif", "0.8") or 0.8)
         emi = float(fields.get("emi", "0.0") or 0.0)
+        emiCol = _floats(fields.get("emi_col"))
+        if len(emiCol) >= 3:
+            # Metasequoia 4's emission colour: Noesis has no emission, it brightens the diffuse
+            emi *= max(emiCol[0], emiCol[1], emiCol[2])
         bright = min(dif + emi, 1.0)
         diffuse = (col[0] * bright, col[1] * bright, col[2] * bright, col[3])
         m.setDiffuseColor(NoeVec4(diffuse))
@@ -631,11 +753,18 @@ class MqoLoader(object):
             m.disableLighting = True  # constant shading
         if fields.get("dbls", "0").strip() == "1":
             m.flags |= noesis.NMATFLAG_TWOSIDED
-        for key, setter in (("tex", m.setTexture), ("aplane", m.setOpacityTexture), ("bump", m.setBumpTexture)):
+        gltf = ex is not None and ex["name"].lower() == "gltf"
+        # bump: a height map, except under Metasequoia 4's glTF shader, which (as modelconv's glTF
+        # conversion) takes it as the normal map
+        bumpSetter = m.setNormalTexture if gltf else m.setBumpTexture
+        for key, setter in (("tex", m.setTexture), ("aplane", m.setOpacityTexture), ("bump", bumpSetter)):
             tex = _quoted(fields.get(key, "")).strip()
             if tex:
                 loaded = self.loadTexture(tex)
                 setter(loaded.name if loaded is not None else tex.replace("\\", "/"))
+        if gltf:
+            self.applyGltfShader(m, ex)
+        m.mqoEx2 = ex
         # everything as read, for writing .mqo back (the parameters without a Noesis equivalent)
         m.mqoParams = list(mat["fields"])
         m.mqoDiffuse = diffuse
@@ -648,6 +777,31 @@ class MqoLoader(object):
         else:
             self.proj.append(None)
         return m
+
+    def applyGltfShader(self, m, ex):
+        """MaterialEx2's glTF shader: alpha mode / cutoff as blending and alpha test, metallic /
+        roughness as Noesis' PBR values (with a normal map, where Noesis' PBR shader applies),
+        unlit, the Specular mapping as the specular texture."""
+        params = dict((n, v) for n, _, v in ex["params"])
+        mode = params.get("AlphaMode")
+        cutoff = params.get("AlphaCutOff", params.get("AlphaCutoff", 0.5))
+        if mode == 1:
+            m.setDefaultBlend(0)
+        elif mode == 2:
+            m.setDefaultBlend(0)
+            m.setAlphaTest(float(cutoff))
+        if params.get("Extensions.Unlit"):
+            m.disableLighting = True
+        if "Metallic" in params or "Roughness" in params:
+            m.setMetal(float(params.get("Metallic", 0.0)), 0.0)
+            m.setRoughness(float(params.get("Roughness", 1.0)), 0.0)
+            if getattr(m, "nrmTexName", ""):
+                m.flags |= noesis.NMATFLAG_PBR_METAL
+        mapping = dict(ex["mapping"])
+        spec = mapping.get("Specular") or mapping.get("SpecularColor")
+        if spec:
+            loaded = self.loadTexture(spec)
+            m.setSpecularTexture(loaded.name if loaded is not None else spec.replace("\\", "/"))
 
     def material(self, index):
         if 0 <= index < len(self.matList) and index < len(self.vcol):
@@ -711,6 +865,7 @@ class MqoLoader(object):
             d.extend(w)
             data.append(d)
         polys = []  # (vertex indices, uvs per corner, colours per corner, material index)
+        faceNormals = []  # per poly: N() normals per corner (None where not given), or None
         lines = []
         for f in obj["faces"]:
             v = [int(x) for x in f.get("V", "").split()]
@@ -723,6 +878,7 @@ class MqoLoader(object):
             cols = [_colorFromCol(c) for c in col] if len(col) >= len(v) else None
             if len(v) >= 3:
                 polys.append((v, uvs, cols, mat))
+                faceNormals.append(_faceNormals(f.get("N"), len(v)))
             elif len(v) == 2:
                 lines.append((v, mat))
         # lathe: 2-point lines revolved around an axis into quads
@@ -743,11 +899,12 @@ class MqoLoader(object):
                 for k in range(seg):
                     (a0, b0), (a1, b1) = ring[k], ring[(k + 1) % seg]
                     polys.append(([a0, b0, b1, a1], None, None, mat))
+                    faceNormals.append(None)
         # mirror: a mirrored copy per combination of the mirror axes, winding reversed
         mirror = params.get("mirror", "0").split()
         if mirror and mirror[0] != "0" and not noesis.optWasInvoked("-mqonomirror"):
             axes = int(params.get("mirror_axis", "1").split()[0]) & 7
-            base, count = list(polys), len(data)
+            base, baseN, count = list(polys), list(faceNormals), len(data)
             for mask in range(1, 8):
                 if mask & ~axes:
                     continue
@@ -759,15 +916,18 @@ class MqoLoader(object):
                         for c in range(3):
                             d[t * 3 + c] *= sign[c]
                     data.append(d)
-                for v, uvs, cols, mat in base:
+                for (v, uvs, cols, mat), ns in zip(base, baseN):
                     polys.append(([i + offset for i in reversed(v)], list(reversed(uvs)) if uvs else None,
                                   list(reversed(cols)) if cols else None, mat))
+                    faceNormals.append([None if n is None else (n[0] * sign[0], n[1] * sign[1], n[2] * sign[2])
+                                        for n in reversed(ns)] if ns else None)
         if not polys:
             return
         # subdivision surfaces
         if not noesis.optWasInvoked("-mqonosubdiv"):
             for _ in range(subdivisionLevels(params, len(polys))):
                 polys, data = catmullClark(polys, data)
+                faceNormals = [None] * len(polys)  # the stored normals don't fit the new surface
         # projected materials: UVs from the (model space) positions
         if any(0 <= p[3] < len(self.proj) and self.proj[p[3]] for p in polys):
             projected = []
@@ -789,12 +949,18 @@ class MqoLoader(object):
                 total = sum(x for _, x in pairs)
                 vweights.append([(b, x / total) for b, x in pairs] if total > 0.0 else [])
         tris = []
-        for v, uvs, cols, mat in polys:
+        given = []  # per tri: the N() normals of its corners (None where not given)
+        for (v, uvs, cols, mat), ns in zip(polys, faceNormals):
             for k in range(1, len(v) - 1):
                 corners = (0, k + 1, k)  # reversed: Metasequoia's front faces are clockwise
                 tris.append(([v[c] for c in corners], [uvs[c] for c in corners] if uvs else None,
                              [cols[c] for c in corners] if cols else None, mat))
+                given.append([ns[c] for c in corners] if ns else None)
         normals = self.normals(pos, tris, params)
+        # Metasequoia 4's stored normals (face N()) win over the computed ones
+        for t, ns in enumerate(given):
+            if ns:
+                normals[t] = [_normalize(n) if n is not None else normals[t][c] for c, n in enumerate(ns)]
         rapi.rpgSetName(obj["name"])
         groups = {}
         for t, tri in enumerate(tris):
@@ -1019,7 +1185,10 @@ def _materialLine(m, vcol, ref):
         fields.insert(1, ("vcol", "1"))
     if (getattr(m, "flags", 0) or 0) & noesis.NMATFLAG_TWOSIDED:
         fields.insert(1, ("dbls", "1"))
-    for key, attr in (("tex", "texName"), ("aplane", "opacTexName"), ("bump", "bumpTexName")):
+    # bump: the normal map when there is one (written with the glTF shader, which takes bump as
+    # the normal map), else the height map
+    bump = "nrmTexName" if _hasTex(m, "nrmTexName") else "bumpTexName"
+    for key, attr in (("tex", "texName"), ("aplane", "opacTexName"), ("bump", bump)):
         name = getattr(m, attr, None)
         if isinstance(name, str) and name:
             fields.append((key, '"%s"' % _q(ref(name))))
@@ -1032,6 +1201,62 @@ def _materialLine(m, vcol, ref):
         elif key not in _WRITTEN:
             fields.append((key, value))
     return '\t"%s" %s' % (_q(m.name), " ".join("%s(%s)" % kv for kv in fields))
+
+
+def _hasTex(m, attr):
+    name = getattr(m, attr, None)
+    return isinstance(name, str) and bool(name)
+
+
+def _materialEx2(m, index, ref, same):
+    """MaterialEx2 lines for material `index`: the block as read (unchanged material), else a
+    glTF shader one for a material with a normal map (bump is its normal map): AlphaMode
+    (3 blend with a blend mode, 2 mask with an alpha test, 1 opaque without the default
+    blend, else 3), AlphaCutOff (mask), Metallic / Roughness (Noesis PBR materials) and the
+    specular texture as the Specular mapping. None when there is nothing to write."""
+    read = getattr(m, "mqoEx2", None)
+    if read is not None and same:
+        lines = list(read["raw"])
+        lines[0] = "material %d {" % index
+        return ["\t" + ("\t" * _depth(lines, k)) + l for k, l in enumerate(lines)]
+    if not (_hasTex(m, "nrmTexName") or _hasTex(m, "specTexName")):
+        return None
+    params = []
+    alphaTest = float(getattr(m, "alphaTest", 0.0) or 0.0)
+    if getattr(m, "blendSrc", None):
+        mode = 3
+    elif alphaTest > 0.0:
+        mode = 2
+    elif getattr(m, "defaultBlend", 1) == 0:
+        mode = 1
+    else:
+        mode = 3
+    params.append("AlphaMode int %d" % mode)
+    if mode == 2:
+        params.append("AlphaCutOff float %s" % _num(alphaTest))
+    if (getattr(m, "flags", 0) or 0) & noesis.NMATFLAG_PBR_METAL:
+        params.append("Metallic float %s" % _num(float(getattr(m, "metalScale", 0.0) or 0.0) + float(getattr(m, "metalBias", 0.0) or 0.0)))
+        params.append("Roughness float %s" % _num(float(getattr(m, "roughnessScale", 1.0) or 0.0) + float(getattr(m, "roughnessBias", 0.0) or 0.0)))
+    out = ["\tmaterial %d {" % index, '\t\tshadertype "hlsl"', '\t\tshadername "glTF"',
+           "\t\tshaderparam %d {" % len(params)] + ["\t\t\t" + p for p in params] + ["\t\t}"]
+    if _hasTex(m, "specTexName"):
+        out += ["\t\tshadermapping 1 {", '\t\t\t"Specular" "%s"' % _q(ref(m.specTexName)), "\t\t}"]
+    out.append("\t}")
+    return out
+
+
+def _depth(lines, k):
+    """Brace depth of line k inside a block (for re-indenting a block as read)."""
+    d = 0
+    for l in lines[:k]:
+        d += l.count("{") - l.count("}")
+    if lines[k].startswith("}"):
+        d -= 1
+    return max(d, 0)
+
+
+def _num(x):
+    return ("%.6f" % x).rstrip("0").rstrip(".") if x == x else "0"
 
 
 def _uniqueNames(names):
@@ -1093,7 +1318,7 @@ def documentText(mdl, texRef, mqxName):
             morphLists.append((o[0], targets))
 
     bones = list(mdl.bones or [])
-    out = ["Metasequoia Document", "Format Text Ver 1.0", ""]
+    out = ["Metasequoia Document", "Format Text Ver 1.0", ""]  # 1.1 below with Metasequoia 4 data
     if bones or morphLists:
         out += ['IncludeXml "%s"' % mqxName, ""]
     out += ["Scene {",
@@ -1106,12 +1331,25 @@ def documentText(mdl, texRef, mqxName):
             "\tamb 0.250 0.250 0.250",
             "}"]
     out.append("Material %d {" % len(mats))
+    ex2 = []
     for i, m in enumerate(mats):
         out.append(_materialLine(m, i in vcolMats, ref))
+        dif = _vec(getattr(m, "diffuseColor", None), 4, (1.0, 1.0, 1.0, 1.0))
+        same = getattr(m, "mqoParams", None) is not None and \
+            all(abs(a - b) < 1e-6 for a, b in zip(dif, getattr(m, "mqoDiffuse", (-1,) * 4)))
+        block = _materialEx2(m, i, ref, same)
+        if block:
+            ex2.append(block)
     out.append("}")
+    if ex2:
+        out.append("MaterialEx2 %d {" % len(ex2))
+        for block in ex2:
+            out += block
+        out.append("}")
 
     for name, mesh, vertex, remap, visible in objects:
         uvs, colors, indices = mesh.uvs, mesh.colors, mesh.indices
+        normals = mesh.normals if visible and len(mesh.normals or []) == len(mesh.positions) else None
         mi = matIndex[mesh.matName]
         out.append('Object "%s" {' % _q(name))
         out += ["\tdepth 0", "\tfolding 0", "\tscale 1.000000 1.000000 1.000000",
@@ -1131,6 +1369,9 @@ def documentText(mdl, texRef, mqxName):
                 line += " UV(%s)" % " ".join("%.6f %.6f" % (uvs[i][0], uvs[i][1]) for i in c)
             if colors:
                 line += " COL(%s)" % " ".join(str(_colToInt(colors[i])) for i in c)
+            if normals:
+                # Metasequoia 4's stored normals: flag 2 per corner, then the vectors
+                line += " N(2 2 2 %s)" % " ".join("%.6f %.6f %.6f" % (normals[i][0], normals[i][1], normals[i][2]) for i in c)
             faces.append(line)
         out.append("\tface %d {" % len(faces))
         out += faces
@@ -1138,12 +1379,15 @@ def documentText(mdl, texRef, mqxName):
         out.append("}")
     out.append("Eof")
     text = "\r\n".join(out) + "\r\n"
+    if ex2 or " N(" in text:
+        # Metasequoia 4's additions (MaterialEx2, face normals): Ver 1.1
+        text = text.replace("Format Text Ver 1.0\r\n", "Format Text Ver 1.1\r\n", 1)
     try:
         text.encode("cp932")
         encoding = "cp932"
     except UnicodeEncodeError:
         # names Shift-JIS can't hold: UTF-8 documents (Ver 1.2)
-        text = text.replace("Format Text Ver 1.0\r\n", "Format Text Ver 1.2\r\nCodePage utf8\r\n", 1)
+        text = re.sub("Format Text Ver 1\\.[01]\r\n", "Format Text Ver 1.2\r\nCodePage utf8\r\n", text, count=1)
         encoding = "utf-8"
     mqx = mqxText(objects, bones, morphLists, os.path.splitext(mqxName)[0] + ".mqo") if bones or morphLists else None
     return text, encoding, mqx
