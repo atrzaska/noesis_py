@@ -37,9 +37,9 @@ Reading (Format Text Ver 1.0 .. 1.2):
   uid and vertex uid, which default to their 1-based indices), and morphs (the Morph plug-in: a
   base object's targets are objects with its vertex count, which become morph frames of the base
   and are not drawn themselves). Mirrored and lathed copies take the source vertices' weights.
-- Metasequoia is left-handed with models facing +Z: X is negated (the model keeps facing +Z and
-  its left stays on the right of the screen), which also turns its front faces into Noesis'.
-  Units are kept. UVs are top-down, as in Noesis.
+- Coordinates are used as they are (Y up, right-handed, as glTF and Noesis; binzume/modelconv
+  converts MQO to glTF without an axis change), but Metasequoia's front faces wind clockwise:
+  the faces are reversed. Units are kept. UVs are top-down, as in Noesis.
 - Textures (tex, aplane, bump) are loaded into the model's texture list (from the .mqoz, else
   next to the file), so they show and are written by exports.
 
@@ -51,7 +51,7 @@ its meshes have vertex colours, tex / aplane / bump from texName / opacTexName /
 given: Noesis' texture export writes the model's textures next to the output and openoesis
 points the names at them; texture files next to the source that the model doesn't hold, as a
 PMX's, are copied, except with -notex; projections are written as their UVs), one object per mesh
-(welded positions, triangles with UVs and COL, identity local axes, no patch, X converted back),
+(welded positions, triangles with UVs and COL wound clockwise, identity local axes, no patch),
 a hidden object per morph frame, Eof. With bones or morphs a .mqx is written next to it
 (IncludeXml): BoneSet2 bones at their bind positions with their weights (percent), the Morph
 plug-in's target lists. .mqoz writes the .mqo, .mqx and the textures as PNG into a zip.
@@ -566,7 +566,7 @@ class MqoLoader(object):
             boneIndex[b["id"]] = len(boneIndex)
         for b in mqx["bones"]:
             mat = NoeMat43()
-            mat[3] = NoeVec3((-b["pos"][0], b["pos"][1], b["pos"][2]))
+            mat[3] = NoeVec3((b["pos"][0], b["pos"][1], b["pos"][2]))
             parent = boneIndex.get(b["parent"], -1)
             self.bones.append(NoeBone(boneIndex[b["id"]], b["name"] or ("bone%d" % b["id"]), mat, None, parent))
         self.mqxBones = [(boneIndex[b["id"]], b["weights"]) for b in mqx["bones"]]
@@ -777,9 +777,9 @@ class MqoLoader(object):
                     uvs = [projectUV(data[i][0:3], proj) for i in v]
                 projected.append((v, uvs, cols, mat))
             polys = projected
-        # Metasequoia is left-handed: negate X (the faces' order then fits Noesis' front side)
-        pos = [(-d[0], d[1], d[2]) for d in data]
-        frames = [[(-d[t * 3], d[t * 3 + 1], d[t * 3 + 2]) for d in data] for t in range(1, 1 + len(targets))]
+        # Metasequoia's axes are Noesis' (no change); its front faces wind the other way
+        pos = [(d[0], d[1], d[2]) for d in data]
+        frames = [[(d[t * 3], d[t * 3 + 1], d[t * 3 + 2]) for d in data] for t in range(1, 1 + len(targets))]
         wbase = 3 * (1 + len(targets))
         vweights = None
         if used:
@@ -791,7 +791,7 @@ class MqoLoader(object):
         tris = []
         for v, uvs, cols, mat in polys:
             for k in range(1, len(v) - 1):
-                corners = (0, k, k + 1)
+                corners = (0, k + 1, k)  # reversed: Metasequoia's front faces are clockwise
                 tris.append(([v[c] for c in corners], [uvs[c] for c in corners] if uvs else None,
                              [cols[c] for c in corners] if cols else None, mat))
         normals = self.normals(pos, tris, params)
@@ -1070,7 +1070,7 @@ def documentText(mdl, texRef, mqxName):
     for mesh in meshes:
         weld, vertex, remap = {}, [], []
         for p in mesh.positions:
-            key = (-p[0], p[1], p[2])  # back to Metasequoia's left-handed space
+            key = (p[0], p[1], p[2])  # Metasequoia's axes are Noesis'
             k = weld.get(key)
             if k is None:
                 k = weld[key] = len(vertex)
@@ -1084,7 +1084,7 @@ def documentText(mdl, texRef, mqxName):
             fv = [None] * len(o[2])
             for i, p in enumerate(frame.positions):
                 if i < len(remap) and fv[remap[i]] is None:
-                    fv[remap[i]] = (-p[0], p[1], p[2])
+                    fv[remap[i]] = (p[0], p[1], p[2])
             fv = [v if v is not None else o[2][k] for k, v in enumerate(fv)]
             name = next(nameAt)
             objects.append([name, mesh, fv, remap, False])
@@ -1124,7 +1124,8 @@ def documentText(mdl, texRef, mqxName):
         out.append("\t}")
         faces = []
         for t in range(len(indices) // 3):
-            c = (indices[t * 3], indices[t * 3 + 1], indices[t * 3 + 2])
+            # reversed: Metasequoia's front faces wind clockwise
+            c = (indices[t * 3], indices[t * 3 + 2], indices[t * 3 + 1])
             line = "\t\t3 V(%d %d %d) M(%d)" % (remap[c[0]], remap[c[1]], remap[c[2]], mi)
             if uvs:
                 line += " UV(%s)" % " ".join("%.6f %.6f" % (uvs[i][0], uvs[i][1]) for i in c)
@@ -1178,7 +1179,7 @@ def mqxText(objects, bones, morphLists, mqoName):
             t = b.getMatrix()[3]
             parent = slot.get(b.parentIndex, -1) + 1 if b.parentIndex >= 0 else 0
             head = '            <Bone id="%d" name="%s" parent="%d" pos="%s,%s,%s"' % (
-                i + 1, attr(b.name), parent, repr(-t[0] + 0.0), repr(t[1] + 0.0), repr(t[2] + 0.0))
+                i + 1, attr(b.name), parent, repr(t[0] + 0.0), repr(t[1] + 0.0), repr(t[2] + 0.0))
             if not perBone[i]:
                 lines.append(head + " />")
                 continue
