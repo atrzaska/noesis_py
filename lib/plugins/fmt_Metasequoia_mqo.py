@@ -1,7 +1,9 @@
-"""Metasequoia models (.mqo text, .mqoz zip): reading and writing.
+"""Metasequoia models (.mqo text, .mqoz zip, with the .mqx plug-in data): reading and writing.
 
 Originally written by finale00 (noesis-plugins-official, finale00/fmt_Metasequoia_mqo.py: the
-"Metasequoia" .mqo loader with tex() materials); rewritten for full reading and writing.
+"Metasequoia" .mqo loader with tex() materials); rewritten for full reading and writing. Format:
+https://metaseq.net/en/format.html; the .mqx bone and morph plug-in data as binzume/modelconv
+(github.com/binzume/modelconv, mqo/bone_plugin.go, morph_plugin.go) reads and writes it.
 
 Reading (Format Text Ver 1.0 .. 1.2):
 - text in Shift-JIS, or UTF-8 with a BOM or "CodePage utf8"; unreadable bytes are replaced;
@@ -9,28 +11,50 @@ Reading (Format Text Ver 1.0 .. 1.2):
 - Material: shader (1 = constant: unlit), vcol (vertex colours), dbls (double-sided), col, dif,
   amb, emi, spc, power, Metasequoia 4's amb_col / emi_col / spc_col, tex, aplane (alpha map:
   the opacity texture), bump (height map: the bump texture). Noesis has no emission: the diffuse
-  colour is col * min(dif + emi, 1). reflect / refract and projection mapping are not mapped.
+  colour is col * min(dif + emi, 1). Every parameter as read (reflect, refract, uid, ...) is
+  kept on the NoeMaterial as `mqoParams` (name -> value text), so writing the model back as
+  .mqo restores what has no Noesis equivalent.
+- Projection mapping (proj_type 1 flat, 2 cylindrical, 3 spherical with proj_pos, proj_scale,
+  proj_angle): the faces of such materials get UVs from their positions. The flat projection
+  matches what Metasequoia stores (proj_scale is the half size of the projected square); the
+  cylindrical and spherical ones wrap u once around the projection's Y axis and are not checked
+  against Metasequoia.
 - Object: visible (hidden objects are skipped unless -mqohidden), shading / facet (flat, or
   normals smoothed across edges up to the facet angle), mirror / mirror_axis (applied: a mirrored
   copy for every combination of the mirror axes; -mqonomirror leaves it out), lathe / lathe_axis
-  / lathe_seg (2-point lines revolved into quads), vertex, BVertex, face (any number of
-  vertices, fan-triangulated; 1- and 2-point faces are skipped unless lathed), V, M (none or -1:
-  a default material), UV, COL (vertex colours, used by vcol materials).
-  patch (subdivision surfaces) is not applied: the control mesh is loaded.
+  / lathe_seg (2-point lines revolved into quads), patch / segment (subdivision surfaces:
+  Catmull-Clark, also for Metasequoia's spline types 1 and 2, which are approximated by it, with
+  segment levels for Catmull-Clark / OpenSubdiv and log2(segment) levels for the splines, at most
+  3 and about 250000 faces per object; UVs and colours are interpolated linearly per face, there
+  are no creases; -mqonosubdiv loads the control mesh), vertex, BVertex, vertexattr uid (vertex
+  IDs for the .mqx), face (any number of vertices, fan-triangulated; 1- and 2-point faces are
+  skipped unless lathed), V, M (none or -1: a default material), UV, COL (vertex colours, used by
+  vcol materials). depth (the object tree) and scale / rotation / translation are kept as they
+  are: they are the object's local axes for editing, the vertices are stored in model space
+  (an object with a translation is not moved by it).
+- .mqx (IncludeXml, else <name>.mqx next to the file or in the .mqoz): bones (the Bone plug-in's
+  BoneSet2, or the older BoneSet) with their parents, positions and per-vertex weights (by object
+  uid and vertex uid, which default to their 1-based indices), and morphs (the Morph plug-in: a
+  base object's targets are objects with its vertex count, which become morph frames of the base
+  and are not drawn themselves). Mirrored and lathed copies take the source vertices' weights.
 - Metasequoia is left-handed with models facing +Z: X is negated (the model keeps facing +Z and
   its left stays on the right of the screen), which also turns its front faces into Noesis'.
   Units are kept. UVs are top-down, as in Noesis.
 - Textures (tex, aplane, bump) are loaded into the model's texture list (from the .mqoz, else
   next to the file), so they show and are written by exports.
 
-Writing: "Metasequoia Document", Format Text Ver 1.0 in Shift-JIS (Ver 1.1 with "CodePage utf8"
+Writing: "Metasequoia Document", Format Text Ver 1.0 in Shift-JIS (Ver 1.2 with "CodePage utf8"
 when a name can't be encoded in Shift-JIS), a Scene chunk, one material per Noesis material
-(col from the diffuse colour, spc / power from the specular colour, dbls from NMATFLAG_TWOSIDED,
-vcol when its meshes have vertex colours, tex / aplane / bump from texName / opacTexName /
-bumpTexName as given: Noesis' texture export writes the model's textures next to the output and
-openoesis points the names at them; texture files next to the source that the model doesn't
-hold, as a PMX's, are copied, except with -notex), one object per mesh (welded positions, triangles with UVs and COL,
-X converted back), Eof. .mqoz writes the .mqo and its textures as PNG into a zip.
+(read ones with their parameters as read when their colour is unchanged, else col from the
+diffuse colour and spc / power from the specular colour; dbls from NMATFLAG_TWOSIDED, vcol when
+its meshes have vertex colours, tex / aplane / bump from texName / opacTexName / bumpTexName as
+given: Noesis' texture export writes the model's textures next to the output and openoesis
+points the names at them; texture files next to the source that the model doesn't hold, as a
+PMX's, are copied, except with -notex; projections are written as their UVs), one object per mesh
+(welded positions, triangles with UVs and COL, identity local axes, no patch, X converted back),
+a hidden object per morph frame, Eof. With bones or morphs a .mqx is written next to it
+(IncludeXml): BoneSet2 bones at their bind positions with their weights (percent), the Morph
+plug-in's target lists. .mqoz writes the .mqo, .mqx and the textures as PNG into a zip.
 """
 from inc_noesis import *
 import noesis
@@ -43,8 +67,13 @@ import shutil
 import struct
 import zipfile
 import zlib
+import xml.etree.ElementTree as ET
 
 DEFAULT_MATERIAL = "mqo_default"
+BONE_PLUGIN = "Plugin.56A31D20.71F282AB"
+MORPH_PLUGIN = "Plugin.56A31D20.C452C6DB"
+MAX_SUBDIV_LEVELS = 3
+MAX_SUBDIV_FACES = 250000
 
 
 def registerNoesisTypes():
@@ -54,6 +83,7 @@ def registerNoesisTypes():
     noesis.setHandlerWriteModel(handle, noepyWriteModel)
     noesis.addOption(handle, "-mqohidden", "load hidden objects too.", 0)
     noesis.addOption(handle, "-mqonomirror", "don't apply objects' mirroring.", 0)
+    noesis.addOption(handle, "-mqonosubdiv", "don't subdivide patch objects (the control mesh).", 0)
     zh = noesis.register("Metasequoia (zip)", ".mqoz")
     noesis.setHandlerTypeCheck(zh, noepyCheckTypeZip)
     noesis.setHandlerLoadModel(zh, noepyLoadModelZip)
@@ -82,7 +112,7 @@ def noepyCheckTypeZip(data):
 
 
 def noepyLoadModel(data, mdlList):
-    return _load(bytes(data), None, mdlList)
+    return _load(bytes(data), None, None, mdlList)
 
 
 def noepyLoadModelZip(data, mdlList):
@@ -90,7 +120,7 @@ def noepyLoadModelZip(data, mdlList):
     name = _zipModelName(archive)
     if not name:
         noesis.doException("mqoz: no .mqo in the archive.")
-    return _load(archive.read(name), archive, mdlList)
+    return _load(archive.read(name), archive, name, mdlList)
 
 
 def _zipModelName(archive):
@@ -100,16 +130,44 @@ def _zipModelName(archive):
     return None
 
 
-def _load(data, archive, mdlList):
+def _load(data, archive, zipName, mdlList):
     ctx = rapi.rpgCreateContext()
-    materials, objects = parseDocument(decodeText(expandBinaryVertices(data)))
-    loader = MqoLoader(materials, archive)
-    for obj in objects:
-        loader.buildObject(obj)
+    doc = parseDocument(decodeText(expandBinaryVertices(data)))
+    mqx = readMqx(_mqxData(doc["includeXml"], archive, zipName))
+    loader = MqoLoader(doc, mqx, archive)
+    loader.build()
     mdl = rapi.rpgConstructModel()
     mdl.setModelMaterials(NoeModelMaterials(loader.texList, loader.matList))
+    if loader.bones:
+        mdl.setBones(loader.bones)
     mdlList.append(mdl)
     return 1
+
+
+def _mqxData(included, archive, zipName):
+    """The .mqx's bytes: IncludeXml's file, else <name>.mqx, next to the .mqo (or in the zip)."""
+    names = []
+    if included:
+        names.append(included.replace("\\", "/"))
+    if archive is not None:
+        base = os.path.splitext(zipName)[0]
+        names.append(base + ".mqx")
+        byLower = dict((n.lower(), n) for n in archive.namelist())
+        folder = os.path.dirname(zipName)
+        for n in names:
+            for cand in (n, os.path.join(folder, n).replace("\\", "/")):
+                if cand.lower() in byLower:
+                    return archive.read(byLower[cand.lower()])
+        return None
+    inName = rapi.getInputName() or ""
+    names.append(os.path.splitext(os.path.basename(inName))[0] + ".mqx")
+    folder = os.path.dirname(inName)
+    for n in names:
+        path = os.path.join(folder, n)
+        if os.path.isfile(path):
+            with open(path, "rb") as f:
+                return f.read()
+    return None
 
 
 def decodeText(data):
@@ -152,11 +210,8 @@ _FIELD = re.compile(r'(\w+)\(("(?:[^"]*)"|[^)]*)\)')
 
 
 def _fields(text):
-    """name(value) pairs of a material or face line: {name: value string}."""
-    out = {}
-    for key, value in _FIELD.findall(text):
-        out[key] = value
-    return out
+    """name(value) pairs of a material or face line, in order: [(name, value string)]."""
+    return _FIELD.findall(text)
 
 
 def _floats(value):
@@ -177,9 +232,9 @@ def _skipChunk(lines, i):
 
 
 def parseDocument(text):
-    """([material dict], [object dict]) of a document."""
+    """{"materials": [material dict], "objects": [object dict], "includeXml": name or None}."""
     lines = text.splitlines()
-    materials, objects = [], []
+    materials, objects, include = [], [], None
     i = 0
     while i < len(lines):
         s = lines[i].strip()
@@ -188,7 +243,10 @@ def parseDocument(text):
             continue
         if s == "Eof":
             break
-        if re.match(r"Material\s+\d+\s*\{", s):
+        m = re.match(r'IncludeXml\s+"(.*)"', s)
+        if m:
+            include = m.group(1)
+        elif re.match(r"Material\s+\d+\s*\{", s):
             i = _parseMaterials(lines, i, materials)
         elif s.startswith("Object") and s.endswith("{"):
             m = re.match(r'Object\s+"(.*)"\s*\{', s)
@@ -196,7 +254,7 @@ def parseDocument(text):
             objects.append(obj)
         elif s.endswith("{"):
             i = _skipChunk(lines, i)
-    return materials, objects
+    return {"materials": materials, "objects": objects, "includeXml": include}
 
 
 def _parseMaterials(lines, i, materials):
@@ -208,14 +266,12 @@ def _parseMaterials(lines, i, materials):
         m = re.match(r'"([^"]*)"\s*(.*)', s)
         if not m:
             continue
-        mat = _fields(m.group(2))
-        mat["name"] = m.group(1)
-        materials.append(mat)
+        materials.append({"name": m.group(1), "fields": _fields(m.group(2))})
     return i
 
 
 def _parseObject(lines, i, name):
-    obj = {"name": name, "params": {}, "vertices": [], "faces": []}
+    obj = {"name": name, "params": {}, "vertices": [], "faces": [], "uids": None}
     while i < len(lines):
         s = lines[i].strip()
         i += 1
@@ -242,14 +298,98 @@ def _parseObject(lines, i, name):
                         break
                     m = re.match(r"(\d+)\s+(.*)", f)
                     if m:
-                        fields = _fields(m.group(2))
-                        obj["faces"].append(fields)
+                        obj["faces"].append(dict(_fields(m.group(2))))
+            elif key == "vertexattr":
+                # sub-chunks; uid holds the vertices' unique IDs (the .mqx refers to them)
+                while i < len(lines):
+                    a = lines[i].strip()
+                    i += 1
+                    if a.startswith("}"):
+                        break
+                    if a.endswith("{"):
+                        if a.split()[0] == "uid":
+                            uids = []
+                            while i < len(lines):
+                                u = lines[i].strip()
+                                i += 1
+                                if u.startswith("}"):
+                                    break
+                                if u:
+                                    uids.append(int(u.split()[0]))
+                            obj["uids"] = uids
+                        else:
+                            i = _skipChunk(lines, i)
             else:
                 i = _skipChunk(lines, i)
             continue
         parts = s.split(None, 1)
         obj["params"][parts[0]] = parts[1] if len(parts) > 1 else ""
     return obj, i
+
+
+def _localName(tag):
+    return tag.split("}")[-1]
+
+
+def readMqx(data):
+    """{"bones": [{id, name, parent, pos, weights: {(object id, vertex id): percent}}],
+    "morphs": [(base object name, [target object names])]} of a .mqx (empty without one)."""
+    out = {"bones": [], "morphs": []}
+    if not data:
+        return out
+    try:
+        root = ET.fromstring(data)
+    except Exception as e:
+        print("mqo: the .mqx could not be read (%s)" % e)
+        return out
+    for plugin in root:
+        tag = _localName(plugin.tag)
+        if tag == BONE_PLUGIN:
+            for child in plugin:
+                kind = _localName(child.tag)
+                if kind == "BoneSet2":
+                    for b in child:
+                        if _localName(b.tag) != "Bone":
+                            continue
+                        pos = [float(x) for x in (b.get("pos") or "0,0,0").split(",")] + [0.0, 0.0, 0.0]
+                        weights = {}
+                        for w in b:
+                            if _localName(w.tag) != "W":
+                                continue
+                            oid = int(w.get("obj", "0"))
+                            for v in w:
+                                if _localName(v.tag) == "V":
+                                    weights[(oid, int(v.get("v", "0")))] = float(v.get("w", "0"))
+                        out["bones"].append({"id": int(b.get("id", "0")), "name": b.get("name", ""),
+                                             "parent": int(b.get("parent", "0") or 0),
+                                             "pos": pos[:3], "weights": weights})
+                elif kind == "BoneSet" and not any(_localName(c.tag) == "BoneSet2" and len(c) for c in plugin):
+                    # Metasequoia 3's Keynote/Bone plug-in: root position rt, parent <P>, weights
+                    # <W oi vi w>
+                    for b in child:
+                        if _localName(b.tag) != "Bone":
+                            continue
+                        parent = 0
+                        weights = {}
+                        for c in b:
+                            t = _localName(c.tag)
+                            if t == "P":
+                                parent = int(c.get("id", "0"))
+                            elif t == "W":
+                                weights[(int(c.get("oi", "0")), int(c.get("vi", "0")))] = float(c.get("w", "0"))
+                        pos = [float(b.get(k, "0")) for k in ("rtX", "rtY", "rtZ")]
+                        out["bones"].append({"id": int(b.get("id", "0")), "name": b.get("name", ""),
+                                             "parent": parent, "pos": pos, "weights": weights})
+        elif tag == MORPH_PLUGIN:
+            for ms in plugin:
+                if _localName(ms.tag) != "MorphSet":
+                    continue
+                for tl in ms:
+                    if _localName(tl.tag) != "TargetList":
+                        continue
+                    targets = [t.get("name", "") for t in tl if _localName(t.tag) == "Target"]
+                    out["morphs"].append((tl.get("base", ""), targets))
+    return out
 
 
 def _vsub(a, b):
@@ -285,18 +425,157 @@ def _rotate(p, axis, angle):
     return (x * c - y * s, x * s + y * c, z)
 
 
+# ------------------------------------------------------------------- projection and subdivision
+
+def projectUV(p, proj):
+    """The UV a projected material gives the model space point p."""
+    kind, pos, scale, angle = proj
+    d = _vsub(p, pos)
+    # into the projection's axes: the inverse of heading (Y), pitch (X), bank (Z)
+    d = _rotate(d, 1, -math.radians(angle[0]))
+    d = _rotate(d, 0, -math.radians(angle[1]))
+    d = _rotate(d, 2, -math.radians(angle[2]))
+    sx, sy, sz = [s if s != 0.0 else 1.0 for s in scale]
+    if kind == 1:
+        return (0.5 + d[0] / (2.0 * sx), 0.5 - d[1] / (2.0 * sy))
+    u = 0.5 + math.atan2(d[0], d[2]) / (2.0 * math.pi)
+    if kind == 2:
+        return (u, 0.5 - d[1] / (2.0 * sy))
+    r = math.sqrt(_dot(d, d)) or 1.0
+    return (u, math.acos(max(-1.0, min(1.0, d[1] / r))) / math.pi)
+
+
+def _avg(vectors):
+    n = float(len(vectors))
+    return [sum(c) / n for c in zip(*vectors)]
+
+
+def _lerpCorner(values):
+    return tuple(sum(c) / float(len(values)) for c in zip(*values))
+
+
+def catmullClark(polys, data):
+    """One Catmull-Clark step. polys: [(vertex indices, uvs per corner or None, colours per
+    corner or None, material)]; data: one float list per vertex (position first, then whatever
+    else is interpolated like it: morph positions, weights). Corner values are interpolated
+    linearly per face. Returns (polys, data)."""
+    edgeFaces = {}
+    vertFaces = [[] for _ in data]
+    vertEdges = [set() for _ in data]
+    for f, (v, _, _, _) in enumerate(polys):
+        n = len(v)
+        for k in range(n):
+            a, b = v[k], v[(k + 1) % n]
+            e = (a, b) if a < b else (b, a)
+            edgeFaces.setdefault(e, []).append(f)
+            vertFaces[a].append(f)
+            vertEdges[a].add(e)
+            vertEdges[b].add(e)
+    facePt = [_avg([data[i] for i in v]) for v, _, _, _ in polys]
+    out = list(data)
+    edgeIndex = {}
+    for e, faces in edgeFaces.items():
+        mid = _avg([data[e[0]], data[e[1]]])
+        if len(faces) == 2:
+            pt = _avg([data[e[0]], data[e[1]], facePt[faces[0]], facePt[faces[1]]])
+        else:
+            pt = mid
+        edgeIndex[e] = len(out)
+        out.append(pt)
+    faceIndex = []
+    for pt in facePt:
+        faceIndex.append(len(out))
+        out.append(pt)
+    # moved original vertices
+    for i in range(len(data)):
+        edges = vertEdges[i]
+        if not edges:
+            continue
+        boundary = [e for e in edges if len(edgeFaces[e]) != 2]
+        p = data[i]
+        if boundary:
+            if len(boundary) == 2:
+                others = [data[e[0] if e[1] == i else e[1]] for e in boundary]
+                out[i] = [(6.0 * p[c] + others[0][c] + others[1][c]) / 8.0 for c in range(len(p))]
+            continue  # corners and non-manifold vertices stay
+        n = float(len(edges))
+        q = _avg([facePt[f] for f in vertFaces[i]])
+        r = _avg([_avg([data[e[0]], data[e[1]]]) for e in edges])
+        out[i] = [(q[c] + 2.0 * r[c] + (n - 3.0) * p[c]) / n for c in range(len(p))]
+    newPolys = []
+    for f, (v, uvs, cols, mat) in enumerate(polys):
+        n = len(v)
+        fuv = _lerpCorner(uvs) if uvs else None
+        fcol = _lerpCorner(cols) if cols else None
+        for k in range(n):
+            prev, nxt = (k - 1) % n, (k + 1) % n
+            a, b, c = v[prev], v[k], v[nxt]
+            ep = edgeIndex[(a, b) if a < b else (b, a)]
+            en = edgeIndex[(b, c) if b < c else (c, b)]
+            quad = [b, en, faceIndex[f], ep]
+            quv = qcol = None
+            if uvs:
+                quv = [uvs[k], _lerpCorner([uvs[k], uvs[nxt]]), fuv, _lerpCorner([uvs[prev], uvs[k]])]
+            if cols:
+                qcol = [cols[k], _lerpCorner([cols[k], cols[nxt]]), fcol, _lerpCorner([cols[prev], cols[k]])]
+            newPolys.append((quad, quv, qcol, mat))
+    return newPolys, out
+
+
+def subdivisionLevels(params, faces):
+    """The Catmull-Clark levels for an object's patch / segment (0: none), capped."""
+    patch = int((params.get("patch", "0").split() or ["0"])[0])
+    if patch <= 0:
+        return 0
+    segment = max(int((params.get("segment", "1").split() or ["1"])[0]), 1)
+    if patch in (3, 4):
+        levels = segment
+    else:
+        # spline types: segment divides each edge; Catmull-Clark levels double the divisions
+        levels = max(1, int(math.ceil(math.log(segment, 2)))) if segment > 1 else 1
+    want = levels
+    levels = min(levels, MAX_SUBDIV_LEVELS)
+    count = faces
+    allowed = 0
+    for _ in range(levels):
+        count *= 4
+        if count > MAX_SUBDIV_FACES:
+            break
+        allowed += 1
+    if allowed < want:
+        print("mqo: subdivision capped at %d level(s) (patch %d, segment %d)" % (allowed, patch, segment))
+    return allowed
+
+
 class MqoLoader(object):
-    def __init__(self, materials, archive):
+    def __init__(self, doc, mqx, archive):
         self.archive = archive
-        self.mqoMats = materials
+        self.doc = doc
         self.matList = []
         self.texList = []
         self.texByName = {}
         self.vcol = []
-        for mat in materials:
+        self.proj = []
+        for mat in doc["materials"]:
             self.matList.append(self.makeMaterial(mat))
-            self.vcol.append(mat.get("vcol", "0").strip() == "1")
         self.defaultMat = None
+        # bones: Noesis indices by .mqx bone id
+        self.bones = []
+        boneIndex = {}
+        for b in mqx["bones"]:
+            boneIndex[b["id"]] = len(boneIndex)
+        for b in mqx["bones"]:
+            mat = NoeMat43()
+            mat[3] = NoeVec3((-b["pos"][0], b["pos"][1], b["pos"][2]))
+            parent = boneIndex.get(b["parent"], -1)
+            self.bones.append(NoeBone(boneIndex[b["id"]], b["name"] or ("bone%d" % b["id"]), mat, None, parent))
+        self.mqxBones = [(boneIndex[b["id"]], b["weights"]) for b in mqx["bones"]]
+        # morphs: base object name -> target names; targets aren't drawn
+        self.morphs = {}
+        self.targets = set()
+        for base, targets in mqx["morphs"]:
+            self.morphs.setdefault(base, []).extend(targets)
+            self.targets.update(targets)
 
     # materials and textures
 
@@ -330,35 +609,48 @@ class MqoLoader(object):
 
     def makeMaterial(self, mat):
         name = mat["name"]
+        fields = dict(mat["fields"])
         m = NoeMaterial(name, "")
-        col = (_floats(mat.get("col")) + [1.0, 1.0, 1.0, 1.0])[:4]
-        dif = float(mat.get("dif", "0.8") or 0.8)
-        emi = float(mat.get("emi", "0.0") or 0.0)
+        col = (_floats(fields.get("col")) + [1.0, 1.0, 1.0, 1.0])[:4]
+        dif = float(fields.get("dif", "0.8") or 0.8)
+        emi = float(fields.get("emi", "0.0") or 0.0)
         bright = min(dif + emi, 1.0)
-        m.setDiffuseColor(NoeVec4((col[0] * bright, col[1] * bright, col[2] * bright, col[3])))
-        amb = float(mat.get("amb", "0.6") or 0.6)
-        ambCol = _floats(mat.get("amb_col"))
+        diffuse = (col[0] * bright, col[1] * bright, col[2] * bright, col[3])
+        m.setDiffuseColor(NoeVec4(diffuse))
+        amb = float(fields.get("amb", "0.6") or 0.6)
+        ambCol = _floats(fields.get("amb_col"))
         if len(ambCol) >= 3:
             m.setAmbientColor(NoeVec4((ambCol[0] * amb, ambCol[1] * amb, ambCol[2] * amb, 1.0)))
         else:
             m.setAmbientColor(NoeVec4((col[0] * amb, col[1] * amb, col[2] * amb, 1.0)))
-        spc = float(mat.get("spc", "0.0") or 0.0)
-        power = float(mat.get("power", "5.0") or 5.0)
-        spcCol = (_floats(mat.get("spc_col")) + [1.0, 1.0, 1.0])[:3]
+        spc = float(fields.get("spc", "0.0") or 0.0)
+        power = float(fields.get("power", "5.0") or 5.0)
+        spcCol = (_floats(fields.get("spc_col")) + [1.0, 1.0, 1.0])[:3]
         m.setSpecularColor(NoeVec4((spcCol[0] * spc, spcCol[1] * spc, spcCol[2] * spc, max(power, 1.0))))
-        if mat.get("shader", "").strip() == "1":
+        if fields.get("shader", "").strip() == "1":
             m.disableLighting = True  # constant shading
-        if mat.get("dbls", "0").strip() == "1":
+        if fields.get("dbls", "0").strip() == "1":
             m.flags |= noesis.NMATFLAG_TWOSIDED
         for key, setter in (("tex", m.setTexture), ("aplane", m.setOpacityTexture), ("bump", m.setBumpTexture)):
-            tex = _quoted(mat.get(key, "")).strip()
+            tex = _quoted(fields.get(key, "")).strip()
             if tex:
                 loaded = self.loadTexture(tex)
                 setter(loaded.name if loaded is not None else tex.replace("\\", "/"))
+        # everything as read, for writing .mqo back (the parameters without a Noesis equivalent)
+        m.mqoParams = list(mat["fields"])
+        m.mqoDiffuse = diffuse
+        self.vcol.append(fields.get("vcol", "0").strip() == "1")
+        kind = int((fields.get("proj_type", "0").split() or ["0"])[0])
+        if kind in (1, 2, 3):
+            self.proj.append((kind, tuple((_floats(fields.get("proj_pos")) + [0.0] * 3)[:3]),
+                              tuple((_floats(fields.get("proj_scale")) + [1.0] * 3)[:3]),
+                              tuple((_floats(fields.get("proj_angle")) + [0.0] * 3)[:3])))
+        else:
+            self.proj.append(None)
         return m
 
     def material(self, index):
-        if 0 <= index < len(self.matList):
+        if 0 <= index < len(self.matList) and index < len(self.vcol):
             return self.matList[index].name, self.vcol[index]
         if self.defaultMat is None:
             self.defaultMat = NoeMaterial(DEFAULT_MATERIAL, "")
@@ -367,12 +659,57 @@ class MqoLoader(object):
 
     # geometry
 
-    def buildObject(self, obj):
+    def build(self):
+        objects = self.doc["objects"]
+        byName = {}
+        for i, obj in enumerate(objects):
+            uid = obj["params"].get("uid", "").split()
+            obj["id"] = int(uid[0]) if uid else i + 1
+            byName.setdefault(obj["name"], obj)
+        for obj in objects:
+            if obj["name"] in self.targets:
+                continue  # a morph target: a frame of its base object
+            targets = [byName[t] for t in self.morphs.get(obj["name"], []) if t in byName]
+            targets = [t for t in targets if len(t["vertices"]) == len(obj["vertices"])]
+            self.buildObject(obj, targets)
+
+    def vertexWeights(self, obj):
+        """{vertex index: [(bone, weight)]} of an object, from the .mqx."""
+        if not self.mqxBones:
+            return {}
+        uids = obj["uids"]
+        index = dict((u, i) for i, u in enumerate(uids)) if uids else None
+        out = {}
+        oid = obj["id"]
+        for bone, weights in self.mqxBones:
+            for (o, v), w in weights.items():
+                if o != oid or w <= 0.0:
+                    continue
+                vi = index.get(v) if index is not None else v - 1
+                if vi is not None and 0 <= vi < len(obj["vertices"]):
+                    out.setdefault(vi, []).append((bone, w))
+        return out
+
+    def buildObject(self, obj, targets):
         params = obj["params"]
         visible = params.get("visible", "15").strip()
         if visible == "0" and not noesis.optWasInvoked("-mqohidden"):
             return
         verts = list(obj["vertices"])
+        # per-vertex values interpolated like positions: morph targets' positions, weights
+        weights = self.vertexWeights(obj)
+        used = sorted(set(b for ws in weights.values() for b, _ in ws))
+        slot = dict((b, k) for k, b in enumerate(used))
+        data = []
+        for i, p in enumerate(verts):
+            d = list(p)
+            for t in targets:
+                d.extend(t["vertices"][i])
+            w = [0.0] * len(used)
+            for b, x in weights.get(i, []):
+                w[slot[b]] += x
+            d.extend(w)
+            data.append(d)
         polys = []  # (vertex indices, uvs per corner, colours per corner, material index)
         lines = []
         for f in obj["faces"]:
@@ -397,9 +734,12 @@ class MqoLoader(object):
                 ring = []
                 for k in range(seg):
                     ang = 2.0 * math.pi * k / seg
-                    verts.append(_rotate(verts[a], axis, ang))
-                    verts.append(_rotate(verts[b], axis, ang))
-                    ring.append((len(verts) - 2, len(verts) - 1))
+                    for src in (a, b):
+                        d = list(data[src])
+                        for t in range(1 + len(targets)):
+                            d[t * 3:t * 3 + 3] = _rotate(d[t * 3:t * 3 + 3], axis, ang)
+                        data.append(d)
+                    ring.append((len(data) - 2, len(data) - 1))
                 for k in range(seg):
                     (a0, b0), (a1, b1) = ring[k], ring[(k + 1) % seg]
                     polys.append(([a0, b0, b1, a1], None, None, mat))
@@ -407,23 +747,47 @@ class MqoLoader(object):
         mirror = params.get("mirror", "0").split()
         if mirror and mirror[0] != "0" and not noesis.optWasInvoked("-mqonomirror"):
             axes = int(params.get("mirror_axis", "1").split()[0]) & 7
-            base, count = list(polys), len(verts)
+            base, count = list(polys), len(data)
             for mask in range(1, 8):
                 if mask & ~axes:
                     continue
-                offset = len(verts)
-                sx = -1.0 if mask & 1 else 1.0
-                sy = -1.0 if mask & 2 else 1.0
-                sz = -1.0 if mask & 4 else 1.0
-                for p in verts[:count]:
-                    verts.append((p[0] * sx, p[1] * sy, p[2] * sz))
+                offset = len(data)
+                sign = (-1.0 if mask & 1 else 1.0, -1.0 if mask & 2 else 1.0, -1.0 if mask & 4 else 1.0)
+                for d in data[:count]:
+                    d = list(d)
+                    for t in range(1 + len(targets)):
+                        for c in range(3):
+                            d[t * 3 + c] *= sign[c]
+                    data.append(d)
                 for v, uvs, cols, mat in base:
                     polys.append(([i + offset for i in reversed(v)], list(reversed(uvs)) if uvs else None,
                                   list(reversed(cols)) if cols else None, mat))
         if not polys:
             return
+        # subdivision surfaces
+        if not noesis.optWasInvoked("-mqonosubdiv"):
+            for _ in range(subdivisionLevels(params, len(polys))):
+                polys, data = catmullClark(polys, data)
+        # projected materials: UVs from the (model space) positions
+        if any(0 <= p[3] < len(self.proj) and self.proj[p[3]] for p in polys):
+            projected = []
+            for v, uvs, cols, mat in polys:
+                proj = self.proj[mat] if 0 <= mat < len(self.proj) else None
+                if proj:
+                    uvs = [projectUV(data[i][0:3], proj) for i in v]
+                projected.append((v, uvs, cols, mat))
+            polys = projected
         # Metasequoia is left-handed: negate X (the faces' order then fits Noesis' front side)
-        pos = [(-p[0], p[1], p[2]) for p in verts]
+        pos = [(-d[0], d[1], d[2]) for d in data]
+        frames = [[(-d[t * 3], d[t * 3 + 1], d[t * 3 + 2]) for d in data] for t in range(1, 1 + len(targets))]
+        wbase = 3 * (1 + len(targets))
+        vweights = None
+        if used:
+            vweights = []
+            for d in data:
+                pairs = [(used[k], d[wbase + k]) for k in range(len(used)) if d[wbase + k] > 0.0]
+                total = sum(x for _, x in pairs)
+                vweights.append([(b, x / total) for b, x in pairs] if total > 0.0 else [])
         tris = []
         for v, uvs, cols, mat in polys:
             for k in range(1, len(v) - 1):
@@ -437,7 +801,7 @@ class MqoLoader(object):
             groups.setdefault(tri[3], []).append(t)
         for matIndex in sorted(groups):
             matName, useVcol = self.material(matIndex)
-            self.commit(pos, tris, normals, groups[matIndex], matName, useVcol)
+            self.commit(pos, tris, normals, groups[matIndex], matName, useVcol, frames, vweights)
 
     def normals(self, pos, tris, params):
         """Per-corner normals: flat (shading 0), or smoothed across edges whose faces meet at
@@ -471,8 +835,9 @@ class MqoLoader(object):
             out.append(corner)
         return out
 
-    def commit(self, pos, tris, normals, which, matName, useVcol):
+    def commit(self, pos, tris, normals, which, matName, useVcol, frames, vweights):
         index = {}
+        order = []
         p, n, uv, col, idx = [], [], [], [], []
         withUV = any(tris[t][1] for t in which)
         withCol = useVcol and any(tris[t][2] for t in which)
@@ -486,6 +851,7 @@ class MqoLoader(object):
                 k = index.get(key)
                 if k is None:
                     k = index[key] = len(index)
+                    order.append(v[c])
                     p.extend(pos[v[c]])
                     n.extend(nrm)
                     uv.extend(u)
@@ -498,6 +864,24 @@ class MqoLoader(object):
             rapi.rpgBindUV1Buffer(struct.pack("<%df" % len(uv), *uv), noesis.RPGEODATA_FLOAT, 8)
         if withCol:
             rapi.rpgBindColorBuffer(struct.pack("<%df" % len(col), *col), noesis.RPGEODATA_FLOAT, 16, 4)
+        if vweights is not None:
+            count = max([len(vweights[i]) for i in order] + [1])
+            bi, bw = [], []
+            for i in order:
+                ws = vweights[i] or [(0, 0.0)]
+                ws = ws + [(0, 0.0)] * (count - len(ws))
+                bi.extend(b for b, _ in ws)
+                bw.extend(w for _, w in ws)
+            rapi.rpgBindBoneIndexBuffer(struct.pack("<%di" % len(bi), *bi), noesis.RPGEODATA_INT, 4 * count, count)
+            rapi.rpgBindBoneWeightBuffer(struct.pack("<%df" % len(bw), *bw), noesis.RPGEODATA_FLOAT, 4 * count, count)
+        if frames:
+            for frame in frames:
+                fp = []
+                for i in order:
+                    fp.extend(frame[i])
+                rapi.rpgFeedMorphTargetPositions(struct.pack("<%df" % len(fp), *fp), noesis.RPGEODATA_FLOAT, 12)
+                rapi.rpgCommitMorphFrame(len(order))
+            rapi.rpgCommitMorphFrameSet()
         rapi.rpgCommitTriangles(struct.pack("<%dI" % len(idx), *idx), noesis.RPGEODATA_UINT, len(idx),
                                 noesis.RPGEO_TRIANGLE, 1)
         rapi.rpgClearBufferBinds()
@@ -506,10 +890,15 @@ class MqoLoader(object):
 # ---------------------------------------------------------------------------------- writing
 
 def noepyWriteModel(mdl, bs):
-    text, encoding = documentText(mdl, None)
+    outName = rapi.getOutputName() or "model.mqo"
+    mqxName = os.path.splitext(os.path.basename(outName))[0] + ".mqx"
+    text, encoding, mqx = documentText(mdl, None, mqxName)
     bs.writeBytes(text.encode(encoding, "replace"))
+    outDir = os.path.dirname(os.path.abspath(outName))
+    if mqx is not None:
+        with open(os.path.join(outDir, mqxName), "wb") as f:
+            f.write(mqx)
     if not noesis.optWasInvoked("-notex"):
-        outDir = os.path.dirname(os.path.abspath(rapi.getOutputName() or "model.mqo"))
         for name in _sourceOnlyTextures(mdl):
             src, dst = _sourceFile(name), os.path.join(outDir, name.replace("\\", "/"))
             if src and os.path.abspath(src) != os.path.abspath(dst):
@@ -539,7 +928,7 @@ def _sourceOnlyTextures(mdl):
 
 
 def noepyWriteModelZip(mdl, bs):
-    """A zip with <name>.mqo and the model's textures as PNG."""
+    """A zip with <name>.mqo, its .mqx and the model's textures as PNG."""
     files = {}
     texList = mdl.modelMats.texList if mdl.modelMats else []
     for tex in texList:
@@ -547,7 +936,6 @@ def noepyWriteModelZip(mdl, bs):
         if entry not in files:
             rgba = rapi.imageGetTexRGBA(tex)
             files[entry] = _encodePNG(tex.width, tex.height, rgba)
-
     # texture files next to the source that the model doesn't hold (a PMX's) go in as they are
     for name in _sourceOnlyTextures(mdl):
         src = _sourceFile(name)
@@ -561,11 +949,13 @@ def noepyWriteModelZip(mdl, bs):
                 return _pngName(tex.name)
         return name.replace("\\", "/")
 
-    text, encoding = documentText(mdl, texRef)
+    stem = os.path.splitext(os.path.basename(rapi.getOutputName() or "model.mqoz"))[0]
+    text, encoding, mqx = documentText(mdl, texRef, stem + ".mqx")
     out = io.BytesIO()
     archive = zipfile.ZipFile(out, "w", zipfile.ZIP_DEFLATED)
-    stem = os.path.splitext(os.path.basename(rapi.getOutputName() or "model.mqoz"))[0]
     archive.writestr(stem + ".mqo", text.encode(encoding, "replace"))
+    if mqx is not None:
+        archive.writestr(stem + ".mqx", mqx)
     for entry in sorted(files):
         archive.writestr(entry, files[entry])
     archive.close()
@@ -602,8 +992,63 @@ def _vec(v, n, default):
         return list(default)
 
 
-def documentText(mdl, texRef):
-    """(text, encoding) of the model as a Metasequoia document."""
+# parameters the writer sets itself; projections are written as their UVs
+_WRITTEN = ("shader", "vcol", "dbls", "col", "dif", "amb", "emi", "spc", "power", "tex", "aplane", "bump",
+            "proj_type", "proj_pos", "proj_scale", "proj_angle")
+
+
+def _materialLine(m, vcol, ref):
+    dif = _vec(getattr(m, "diffuseColor", None), 4, (1.0, 1.0, 1.0, 1.0))
+    spc = _vec(getattr(m, "specularColor", None), 4, (0.0, 0.0, 0.0, 5.0))
+    read = getattr(m, "mqoParams", None)
+    same = read is not None and all(abs(a - b) < 1e-6 for a, b in zip(dif, getattr(m, "mqoDiffuse", (-1,) * 4)))
+    fields = []
+    if same:
+        # as read: the colour parameters keep their meaning (dif / emi aren't baked into col)
+        given = dict(read)
+        shader = given.get("shader", "3")
+        fields.append(("shader", shader))
+        for key in ("col", "dif", "amb", "emi", "spc", "power"):
+            if key in given:
+                fields.append((key, given[key]))
+    else:
+        fields.append(("shader", "1" if getattr(m, "disableLighting", False) else "3"))
+        fields += [("col", "%.3f %.3f %.3f %.3f" % tuple(dif)), ("dif", "1.000"), ("amb", "0.250"),
+                   ("emi", "0.000"), ("spc", "%.3f" % max(spc[0], spc[1], spc[2])), ("power", "%.2f" % spc[3])]
+    if vcol:
+        fields.insert(1, ("vcol", "1"))
+    if (getattr(m, "flags", 0) or 0) & noesis.NMATFLAG_TWOSIDED:
+        fields.insert(1, ("dbls", "1"))
+    for key, attr in (("tex", "texName"), ("aplane", "opacTexName"), ("bump", "bumpTexName")):
+        name = getattr(m, attr, None)
+        if isinstance(name, str) and name:
+            fields.append((key, '"%s"' % _q(ref(name))))
+    # the rest as read (reflect, refract, uid, ...); Metasequoia 4's colours only with the
+    # parameters they go with
+    for key, value in (read or []):
+        if key in ("amb_col", "emi_col", "spc_col"):
+            if same:
+                fields.append((key, value))
+        elif key not in _WRITTEN:
+            fields.append((key, value))
+    return '\t"%s" %s' % (_q(m.name), " ".join("%s(%s)" % kv for kv in fields))
+
+
+def _uniqueNames(names):
+    seen, out = {}, []
+    for n in names:
+        base = n or "obj"
+        name, k = base, 1
+        while name in seen:
+            k += 1
+            name = "%s_%d" % (base, k)
+        seen[name] = True
+        out.append(name)
+    return out
+
+
+def documentText(mdl, texRef, mqxName):
+    """(text, encoding, .mqx bytes or None) of the model as a Metasequoia document."""
     mats = list(mdl.modelMats.matList) if mdl.modelMats else []
     matIndex = dict((m.name, i) for i, m in enumerate(mats))
     meshes = [m for m in mdl.meshes if len(m.indices) >= 3 and len(m.positions)]
@@ -616,49 +1061,62 @@ def documentText(mdl, texRef):
             vcolMats.add(matIndex[mesh.matName])
     ref = texRef or (lambda name: name)
 
-    out = ["Metasequoia Document", "Format Text Ver 1.0", "",
-           "Scene {",
-           "\tpos 0.0000 0.0000 1500.0000",
-           "\tlookat 0.0000 0.0000 0.0000",
-           "\thead -0.5236",
-           "\tpich 0.5236",
-           "\tortho 0",
-           "\tzoom2 5.0000",
-           "\tamb 0.250 0.250 0.250",
-           "}"]
-    out.append("Material %d {" % len(mats))
-    for i, m in enumerate(mats):
-        dif = _vec(getattr(m, "diffuseColor", None), 4, (1.0, 1.0, 1.0, 1.0))
-        spc = _vec(getattr(m, "specularColor", None), 4, (0.0, 0.0, 0.0, 5.0))
-        line = '\t"%s" shader(%d)' % (_q(m.name), 1 if getattr(m, "disableLighting", False) else 3)
-        if i in vcolMats:
-            line += " vcol(1)"
-        if (getattr(m, "flags", 0) or 0) & noesis.NMATFLAG_TWOSIDED:
-            line += " dbls(1)"
-        line += " col(%.3f %.3f %.3f %.3f) dif(1.000) amb(0.250) emi(0.000) spc(%.3f) power(%.2f)" % (
-            dif[0], dif[1], dif[2], dif[3], max(spc[0], spc[1], spc[2]), spc[3])
-        for key, attr in (("tex", "texName"), ("aplane", "opacTexName"), ("bump", "bumpTexName")):
-            name = getattr(m, attr, None)
-            if isinstance(name, str) and name:
-                line += ' %s("%s")' % (key, _q(ref(name)))
-        out.append(line)
-    out.append("}")
-
+    # objects: the meshes, then a hidden object per morph frame
+    names = _uniqueNames([m.name for m in meshes] +
+                         ["%s_morph%d" % (m.name or "obj", k) for m in meshes for k in range(len(m.morphList or []))])
+    objects = []  # (name, mesh, vertices, remap, visible)
+    morphLists = []
+    nameAt = iter(names)
     for mesh in meshes:
-        positions, uvs, colors, indices = mesh.positions, mesh.uvs, mesh.colors, mesh.indices
         weld, vertex, remap = {}, [], []
-        for p in positions:
+        for p in mesh.positions:
             key = (-p[0], p[1], p[2])  # back to Metasequoia's left-handed space
             k = weld.get(key)
             if k is None:
                 k = weld[key] = len(vertex)
                 vertex.append(key)
             remap.append(k)
+        objects.append([next(nameAt), mesh, vertex, remap, True])
+    for o in list(objects):
+        mesh, remap = o[1], o[3]
+        targets = []
+        for frame in (mesh.morphList or []):
+            fv = [None] * len(o[2])
+            for i, p in enumerate(frame.positions):
+                if i < len(remap) and fv[remap[i]] is None:
+                    fv[remap[i]] = (-p[0], p[1], p[2])
+            fv = [v if v is not None else o[2][k] for k, v in enumerate(fv)]
+            name = next(nameAt)
+            objects.append([name, mesh, fv, remap, False])
+            targets.append(name)
+        if targets:
+            morphLists.append((o[0], targets))
+
+    bones = list(mdl.bones or [])
+    out = ["Metasequoia Document", "Format Text Ver 1.0", ""]
+    if bones or morphLists:
+        out += ['IncludeXml "%s"' % mqxName, ""]
+    out += ["Scene {",
+            "\tpos 0.0000 0.0000 1500.0000",
+            "\tlookat 0.0000 0.0000 0.0000",
+            "\thead -0.5236",
+            "\tpich 0.5236",
+            "\tortho 0",
+            "\tzoom2 5.0000",
+            "\tamb 0.250 0.250 0.250",
+            "}"]
+    out.append("Material %d {" % len(mats))
+    for i, m in enumerate(mats):
+        out.append(_materialLine(m, i in vcolMats, ref))
+    out.append("}")
+
+    for name, mesh, vertex, remap, visible in objects:
+        uvs, colors, indices = mesh.uvs, mesh.colors, mesh.indices
         mi = matIndex[mesh.matName]
-        out.append('Object "%s" {' % _q(mesh.name or "obj"))
+        out.append('Object "%s" {' % _q(name))
         out += ["\tdepth 0", "\tfolding 0", "\tscale 1.000000 1.000000 1.000000",
                 "\trotation 0.000000 0.000000 0.000000", "\ttranslation 0.000000 0.000000 0.000000",
-                "\tvisible 15", "\tlocking 0", "\tshading 1", "\tfacet 59.5",
+                "\tvisible %d" % (15 if visible else 0), "\tlocking 0", "\tshading 1", "\tfacet 59.5",
                 "\tcolor 0.898 0.498 0.698", "\tcolor_type 0"]
         out.append("\tvertex %d {" % len(vertex))
         for v in vertex:
@@ -681,11 +1139,72 @@ def documentText(mdl, texRef):
     text = "\r\n".join(out) + "\r\n"
     try:
         text.encode("cp932")
-        return text, "cp932"
+        encoding = "cp932"
     except UnicodeEncodeError:
-        # names Shift-JIS can't hold: Metasequoia 4's UTF-8 documents
-        text = text.replace("Format Text Ver 1.0\r\n", "Format Text Ver 1.1\r\nCodePage utf8\r\n", 1)
-        return text, "utf-8"
+        # names Shift-JIS can't hold: UTF-8 documents (Ver 1.2)
+        text = text.replace("Format Text Ver 1.0\r\n", "Format Text Ver 1.2\r\nCodePage utf8\r\n", 1)
+        encoding = "utf-8"
+    mqx = mqxText(objects, bones, morphLists, os.path.splitext(mqxName)[0] + ".mqo") if bones or morphLists else None
+    return text, encoding, mqx
+
+
+def mqxText(objects, bones, morphLists, mqoName):
+    """The .mqx: BoneSet2 (bind positions, weights in percent by object and vertex: their 1-based
+    indices) and the Morph plug-in's target lists."""
+    def attr(s):
+        return (s.replace("&", "&amp;").replace("<", "&lt;").replace(">", "&gt;").replace('"', "&quot;"))
+    slot = dict((b.index, i) for i, b in enumerate(bones))
+    perBone = [dict() for _ in bones]  # bone -> {object id: {vertex id: percent}}
+    objIds = []
+    for oi, (name, mesh, vertex, remap, visible) in enumerate(objects):
+        if not visible or not mesh.weights:
+            continue
+        seen = set()
+        for i, w in enumerate(mesh.weights):
+            v = remap[i]
+            if v in seen:
+                continue
+            seen.add(v)
+            for b, x in zip(w.indices, w.weights):
+                if x > 0.0 and b in slot:
+                    perBone[slot[b]].setdefault(oi + 1, {})[v + 1] = x * 100.0
+        objIds.append(oi + 1)
+    lines = ['<?xml version="1.0" encoding="UTF-8" ?>', "<MetasequoiaDocument>",
+             "    <IncludedBy>%s</IncludedBy>" % attr(mqoName)]
+    if bones:
+        lines.append('    <%s name="Bone">' % BONE_PLUGIN)
+        lines.append('        <BoneSet2 limit="4">')
+        for i, b in enumerate(bones):
+            t = b.getMatrix()[3]
+            parent = slot.get(b.parentIndex, -1) + 1 if b.parentIndex >= 0 else 0
+            head = '            <Bone id="%d" name="%s" parent="%d" pos="%s,%s,%s"' % (
+                i + 1, attr(b.name), parent, repr(-t[0] + 0.0), repr(t[1] + 0.0), repr(t[2] + 0.0))
+            if not perBone[i]:
+                lines.append(head + " />")
+                continue
+            lines.append(head + ">")
+            for oid in sorted(perBone[i]):
+                lines.append('                <W obj="%d">' % oid)
+                for vid, x in sorted(perBone[i][oid].items()):
+                    lines.append('                    <V v="%d" w="%s" />' % (vid, repr(x)))
+                lines.append("                </W>")
+            lines.append("            </Bone>")
+        lines.append("        </BoneSet2>")
+        for oid in objIds:
+            lines.append('        <Obj id="%d" />' % oid)
+        lines.append("    </%s>" % BONE_PLUGIN)
+    if morphLists:
+        lines.append('    <%s name="Morph">' % MORPH_PLUGIN)
+        lines.append("        <MorphSet>")
+        for base, targets in morphLists:
+            lines.append('            <TargetList base="%s">' % attr(base))
+            for t in targets:
+                lines.append('                <Target name="%s" param="0" />' % attr(t))
+            lines.append("            </TargetList>")
+        lines.append("        </MorphSet>")
+        lines.append("    </%s>" % MORPH_PLUGIN)
+    lines.append("</MetasequoiaDocument>")
+    return ("\r\n".join(lines) + "\r\n").encode("utf-8")
 
 
 def _colToInt(c):
