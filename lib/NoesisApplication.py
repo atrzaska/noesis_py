@@ -16,6 +16,9 @@ PLUGIN_DIRS = ["noesis_plugins", "plugins"]
 
 USAGE = """Usage: noesis <file1> <file2> ... [-option [arg] ...]
        noesis <file> -o <output> [-option [arg] ...]   (convert, no window)
+  --plugins DIR         extra plugin folder, searched before lib/noesis_plugins and the
+                        bundled lib/plugins (repeatable)
+  --help, -h            this help, with the options the plugins registered
   --screenshot OUT.png  render one frame, save it and quit
   --background R,G,B    background colour (0..1 each; default black)
   --exposure X          brightness multiplier (default 1)
@@ -55,6 +58,23 @@ def optionArgs():
     out.update(texexport.OPTIONS)
     out.update(noesis.host.options())
     return out
+
+
+def takeAppArgs(tokens):
+    """Take the options handled before the plugins load out of the command line: --plugins DIR
+    (repeatable) and --help / -h. Returns (the other tokens, plugin folders, help wanted)."""
+    rest, folders, wantHelp, i = [], [], False, 0
+    while i < len(tokens):
+        t = tokens[i]
+        i += 1
+        if t == "--plugins" and i < len(tokens):
+            folders.append(os.path.abspath(os.path.expanduser(tokens[i])))
+            i += 1
+        elif t in ("--help", "-h"):
+            wantHelp = True
+        else:
+            rest.append(t)
+    return rest, folders, wantHelp
 
 
 def splitArgs(tokens):
@@ -110,15 +130,24 @@ def takeDeferral(handler, data):
 
 class NoesisApplication:
     def __init__(self):
+        self.pluginFolders = []  # --plugins folders, searched first
         self.models = []
         self.textures = []
         self.files = []  # NoesisPreviewOptions.PreviewFile per loaded file (the viewer's)
 
     def run(self, argv=None):
         argv = sys.argv[1:] if argv is None else argv
+        argv, self.pluginFolders, wantHelp = takeAppArgs(argv)
+        for folder in self.pluginFolders:
+            if not os.path.isdir(folder):
+                print("plugin folder not found: " + folder)
         noesis.this.application = self
         for plugin in self.plugins():
             plugin.registerNoesisTypes()
+        if wantHelp:
+            print(USAGE)
+            self.printOptions()
+            return 0
 
         files, optionTokens = splitArgs(argv)
         options, errors = parseOptions(optionTokens)
@@ -227,15 +256,20 @@ class NoesisApplication:
         print("No plugin accepted " + file)
         return None
 
-    def plugins(self):
+    def pluginDirs(self):
+        """The plugin folders in search order: --plugins folders, then lib/noesis_plugins, then
+        the bundled lib/plugins (the existing ones)."""
         here = os.path.dirname(os.path.abspath(__file__))
+        dirs = list(self.pluginFolders) + [os.path.join(here, folder) for folder in PLUGIN_DIRS]
+        return [d for d in dirs if os.path.isdir(d)]
+
+    def plugins(self):
         modules = []
-        for folder in PLUGIN_DIRS:
-            path = os.path.join(here, folder)
-            if not os.path.isdir(path):
-                continue
-            if path not in sys.path:
-                sys.path.insert(0, path)
+        for i, path in enumerate(self.pluginDirs()):
+            # earlier folders first on sys.path, so their modules win a name clash
+            if path in sys.path:
+                sys.path.remove(path)
+            sys.path.insert(i, path)
             for f in sorted(glob.glob(os.path.join(path, "fmt_*.py"))):
                 name = basename(f)[:-3]
                 if name not in modules:

@@ -1,0 +1,26 @@
+"""noesis_py's command line: --plugins folders and --help (lib/NoesisApplication.py)."""
+import os
+
+import NoesisApplication as app
+
+
+def test_take_app_args():
+    rest, folders, wantHelp = app.takeAppArgs(["a.pmx", "--plugins", "~/p1", "-pmxvmd", "m.vmd", "--plugins", "/p2", "-h"])
+    assert rest == ["a.pmx", "-pmxvmd", "m.vmd"]
+    assert folders == [os.path.expanduser("~/p1"), "/p2"] and wantHelp
+    assert app.takeAppArgs(["--help"]) == ([], [], True)
+    assert app.takeAppArgs(["x"]) == (["x"], [], False)
+
+
+def test_plugin_folders_come_first(tmp_path):
+    a = app.NoesisApplication()
+    a.pluginFolders = [str(tmp_path), str(tmp_path / "missing")]
+    dirs = a.pluginDirs()
+    assert dirs[0] == str(tmp_path) and str(tmp_path / "missing") not in dirs
+    assert [os.path.basename(d) for d in dirs[1:]] == [d for d in app.PLUGIN_DIRS if os.path.isdir(os.path.join(os.path.dirname(app.__file__), d))]
+
+
+def test_help_lists_plugin_options(capsys):
+    assert app.NoesisApplication().run(["--help"]) == 0
+    out = capsys.readouterr().out
+    assert "--plugins DIR" in out and "--help" in out

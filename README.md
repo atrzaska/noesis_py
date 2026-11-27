@@ -32,10 +32,14 @@ pygame-ce (fonts and image files), wgpu, rendercanvas and glfw (the preview).
     noesis model1.fbx model2.fbx
     noesis model.pmx -pmxvmd motion.vmd    # plugin options (noesis.addOption)
     noesis model.pmx -o model.mqo          # convert with the writer for the output extension
+    noesis --plugins ~/my_plugins model.bin  # extra plugin folder (repeatable), searched first
+    noesis --help                          # usage and every option the plugins registered
     DEBUG=true noesis model.fbx
     test                                   # run the API tests (pytest)
 
-List of models loaded depends on available plugins.
+List of models loaded depends on available plugins. Plugins are searched in the `--plugins`
+folders, then `lib/noesis_plugins/` (your own, gitignored), then the bundled `lib/plugins/`;
+an earlier folder's plugin wins when two have the same module name.
 
 # Bundled formats
 
