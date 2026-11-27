@@ -1,7 +1,43 @@
-"""The preview's text overlays: the text drawing shared with the help icon (pygame fonts
-blitted with glDrawPixels in a window-pixel ortho pass)."""
+"""The preview's text overlays, as openoesis-gui's (crates/openoesis-app/src/app.rs): the key
+feedback in the top-left corner (paint_flash), plus the text drawing it shares with the help
+icon (pygame fonts blitted with glDrawPixels in a window-pixel ortho pass).
+
+The pure logic (Flash) has no GL or pygame dependency; times are time.monotonic() seconds."""
+import time
 from contextlib import contextmanager
 
+
+def now():
+    return time.monotonic()
+
+
+class Flash:
+    """The key feedback ("exposure 1.00", "skeleton on"): shown for SHOW seconds, fading over
+    the last FADE."""
+
+    SHOW = 2.0
+    FADE = 0.5
+
+    def __init__(self):
+        self.text = None
+        self.at = 0.0
+
+    def set(self, text, at=None):
+        self.text = text
+        self.at = now() if at is None else at
+
+    def current(self, at=None):
+        """(text, alpha), or None once it's gone."""
+        if self.text is None:
+            return None
+        age = (now() if at is None else at) - self.at
+        if age >= self.SHOW:
+            self.text = None
+            return None
+        return self.text, min((self.SHOW - age) / self.FADE, 1.0)
+
+
+# --- drawing ---------------------------------------------------------------------------------
 
 class Text:
     """Text rendered with pygame fonts and blitted with glDrawPixels; renders are cached."""
@@ -83,3 +119,56 @@ def orthoPass(size):
         glMatrixMode(GL_MODELVIEW)
         glPopMatrix()
         glPopAttrib()
+
+
+class Overlays:
+    """Draws the flash message (top-left: white, 16 px proportional, on a black box at 140/255
+    alpha), fading out. Sizes in window pixels times `scale`."""
+
+    def __init__(self, scale=1, flash=None):
+        self.scale = scale
+        self.flash = flash if flash is not None else Flash()
+        self.text = Text()
+        self._fonts = None
+
+    def fonts(self):
+        if self._fonts is None:
+            import pygame
+            pygame.font.init()
+            # pygame's default font at 22 is about egui's 16 px proportional
+            self._fonts = (pygame.font.Font(None, 22 * self.scale),)
+        return self._fonts
+
+    def draw(self, size, at=None):
+        at = now() if at is None else at
+        flash = self.flash.current(at)
+        if flash is None:
+            return
+        with orthoPass(size):
+            self.drawFlash(size, *flash)
+
+    def drawFlash(self, size, text, alpha):
+        s = self.scale
+        data, (w, h) = self.text.render(self.fonts()[0], text, (255, 255, 255))
+        x, y = 16 * s, 12 * s
+        rect(x - 8 * s, y - 4 * s, x + w + 8 * s, y + h + 4 * s, (0.0, 0.0, 0.0, 140 / 255.0 * alpha))
+        self.text.blit(data, w, h, x, y, size, alpha)
+
+
+# --- the playback keys' feedback (openoesis-gui's flash texts) --------------------------------
+
+def frameLabel(animator):
+    """After a seek or a frame step: "frame 1988 / 11520"."""
+    return "frame %d / %d" % (int(animator.frame), animator.anim.numFrames)
+
+
+def animationLabel(animator):
+    """After Up / Down: "animation 2 / 5: name"."""
+    return "animation %d / %d: %s" % (animator.current + 1, len(animator.anims), animator.anim.name)
+
+
+def windowTitle(paths):
+    """The window title: the app and the files shown ("Noesis-Py - model.pmx")."""
+    import os
+    names = [os.path.basename(p) for p in paths if p]
+    return "Noesis-Py" + (" - " + ", ".join(names) if names else "")

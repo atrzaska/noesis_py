@@ -9,6 +9,7 @@ import noesis
 from NoesisLoader import NoesisLoader
 from NoesisCamera import OrbitCamera, boundingSphere
 from NoesisHelp import HelpIcon, helpText
+import NoesisOverlay
 import NoesisShadows
 import NoesisSwitches as switches
 from NoesisPreviewOptions import PreviewFile  # noqa: F401 (the viewer's file type)
@@ -108,9 +109,10 @@ class NoesisViewer:
             self.view.exposure = float(exposure)
         self.view.shadows = bool(shadows)
         self.gpu = None
-        self.message = ""
         self.size = (WIDTH, HEIGHT)
         self.help = HelpIcon(SCALE)
+        # the key feedback (top-left) and the recent log lines (bottom-left)
+        self.overlays = NoesisOverlay.Overlays(SCALE)
         self.mouse = None
         self.pendingScreenshot = False
 
@@ -141,22 +143,11 @@ class NoesisViewer:
         self.camera.fit(self.posedPoints(), self.aspect())
 
     def flash(self, message):
-        self.message = message
-        print(message)
+        """Show `message` over the preview for a moment (top-left)."""
+        self.overlays.flash.set(message)
 
     def caption(self):
-        parts = []
-        for f in self.files:
-            if len(f.loaders) > 1:
-                parts.append('model %d/%d' % (f.selected + 1, len(f.loaders)))
-            for i in f.shown(self.view.drawAll):
-                a = f.loaders[i].animator
-                if a.anim and f.animated(i):
-                    parts.append('%s %d/%d%s' % (a.anim.name, int(a.frame), a.anim.numFrames,
-                                                 '' if a.playing else ' (paused)'))
-        if self.message:
-            parts.append(self.message)
-        pygame.display.set_caption('Noesis-Py' + (' - ' + ', '.join(parts) if parts else ''))
+        pygame.display.set_caption(NoesisOverlay.windowTitle([f.path for f in self.files]))
 
     def setupGL(self):
         # the default GL material (ambient 0.2, diffuse 0.8, no specular) under two point lights
@@ -281,7 +272,7 @@ class NoesisViewer:
         if cycled:
             self.update(0.0)
             self.centerModel()
-            self.flash(', '.join('model %d/%d' % (f.selected + 1, len(f.loaders))
+            self.flash(', '.join('model %d / %d' % (f.selected + 1, len(f.loaders))
                                  for f in self.files if len(f.loaders) > 1))
 
     def materialKey(self, e):
@@ -349,6 +340,12 @@ class NoesisViewer:
         elif e.key == K_BACKSLASH:
             self.view.exposure = 1.0
             self.flash("exposure 1.00")
+        self.playbackKey(e)
+
+    def playbackKey(self, e):
+        """Space, Left / Right, , / ., Up / Down and R, for every model shown; the first
+        animated one's state is flashed (as openoesis-gui's)."""
+        message = None
         for f, i, loader in self.shownLoaders():
             a = loader.animator
             if e.key == K_SPACE:
@@ -365,6 +362,17 @@ class NoesisViewer:
                 a.next(-1)
             elif e.key == K_r:
                 a.bindPose = not a.bindPose
+            if message is None and a.anim and f.animated(i):
+                if e.key == K_SPACE:
+                    message = "play" if a.playing else "pause"
+                elif e.key in (K_RIGHT, K_LEFT, K_PERIOD, K_COMMA):
+                    message = NoesisOverlay.frameLabel(a)
+                elif e.key in (K_UP, K_DOWN):
+                    message = NoesisOverlay.animationLabel(a)
+                elif e.key == K_r:
+                    message = "bind pose %s" % ("on" if a.bindPose else "off")
+        if message is not None:
+            self.flash(message)
 
     def call(self):
         pygame.init()
@@ -375,6 +383,7 @@ class NoesisViewer:
             print(HELP)
         self.update(0.0)
         self.makeCamera()
+        self.caption()
 
         clock = pygame.time.Clock()
         rotate = move = False
@@ -404,7 +413,6 @@ class NoesisViewer:
             if not self.screenshot:
                 self.update(seconds)
             self.updateBounds()
-            self.caption()
             self.drawScene()
             if self.screenshot:
                 saveScreenshot(self.screenshot, *self.size)
@@ -412,5 +420,7 @@ class NoesisViewer:
             if self.pendingScreenshot:
                 self.pendingScreenshot = False
                 saveScreenshot(time.strftime("noesis-py-%Y%m%d-%H%M%S.png"), *self.size)
+            # the overlays are drawn after the screenshots were read
+            self.overlays.draw(self.size)
             self.help.draw(self.size, self.mouse)
             pygame.display.flip()
