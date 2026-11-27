@@ -38,3 +38,24 @@ def test_tangents_skinned():
     assert np.allclose(buf.drawPositions[1], (-1, 1, 0))
     buf.bindPose()
     assert np.allclose(buf.drawTangents, [(1, 0, 0, -1)] * 4)
+
+
+def test_gpu_skinning_joints():
+    buf = MeshBuffers(quadMesh(skinned=True), 1)
+    assert buf.gpuSkin
+    joints, weights = buf.gpuJoints()
+    assert joints.shape == (4, 4) and joints.dtype == np.uint32
+    assert np.allclose(weights, [(1, 0, 0, 0)] * 4)
+
+
+def test_posed_sphere_encloses_the_posed_vertices():
+    from types import SimpleNamespace
+    from NoesisLoader import NoesisLoader
+    buf = MeshBuffers(quadMesh(skinned=True), 1)
+    m = np.eye(4, dtype=np.float32)
+    m[:3, :3] = [(0, 2, 0), (-2, 0, 0), (0, 0, 2)]  # turned and scaled
+    m[3, :3] = (5, 0, 0)
+    loader = SimpleNamespace(palette=m[None], bindCenter=np.zeros(3), radius=float(np.sqrt(2)), buffers=[buf])
+    center, radius = NoesisLoader.posedSphere(loader)
+    buf.skin(m[None])
+    assert (np.linalg.norm(buf.drawPositions - center, axis=1) <= radius + 1e-6).all()

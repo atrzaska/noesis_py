@@ -8,8 +8,9 @@ the skeleton's joints).
   screenshot reads back.
 - Pipelines per (blend, decal, faces culled), made on first use; bind groups as render.rs's:
   0 the frame (Globals, the shadow map and its comparison sampler), 1 the mesh pass
-  (MeshUniform, its textures and samplers), 2 the bones (a storage buffer; meshes are skinned
-  on the CPU here, so it is a dummy).
+  (MeshUniform, its textures and samplers), 2 the model's bones (a storage buffer of its
+  skinning palette: meshes with up to 4 weights a vertex are skinned in the vertex shader,
+  the others on the CPU).
 - The shadow map pass, the meshes in the renderer's draw order with their next passes, the
   lightmap passes, the wireframe and the skeleton, as render.rs draws them.
 - Textures: RGBA8, or BC1-3 as they are when the device has texture-compression-bc (else the
@@ -195,10 +196,18 @@ class Texture:
         self.width, self.height = texture.size[0], texture.size[1]
 
 
+class Bones:
+    """A model's skinning palette: its storage buffer and bind group."""
+
+    def __init__(self, buffer, bind, count):
+        self.buffer, self.bind, self.count = buffer, bind, count
+
+
 class GpuMesh:
     """A MeshBuffers' vertex and index buffers (render.rs vertex_layouts: positions, normals,
-    uv0+uv1, colours, joints, weights, tangents, uv2). Positions, normals and tangents are
-    rewritten when the CPU skinning changed them."""
+    uv0+uv1, colours, joints, weights, tangents, uv2). The vertex shader skins the bind pose
+    by the joints and weights (MeshBuffers.gpuSkin); for meshes the CPU skins, positions,
+    normals and tangents are rewritten when the skinning changed them."""
 
     def __init__(self, renderer, buf):
         import wgpu
@@ -206,7 +215,8 @@ class GpuMesh:
         n = len(buf.positions)
         self.n = n
         vb = wgpu.BufferUsage.VERTEX
-        dyn = vb | wgpu.BufferUsage.COPY_DST if buf.skinned else vb
+        self.cpuSkin = buf.skinned and not buf.gpuSkin
+        dyn = vb | wgpu.BufferUsage.COPY_DST if self.cpuSkin else vb
 
         def make(data, usage=vb):
             data = np.ascontiguousarray(data)
@@ -219,8 +229,11 @@ class GpuMesh:
         self.tangents = make(np.asarray(tangents, np.float32), dyn)
         colors = buf.colors if buf.colors is not None else np.ones((n, 4), np.float32)
         self.colors = make(np.asarray(colors, np.float32))
-        zeros = make(np.zeros((n, 4), np.float32))
-        self.joints = self.weights = zeros
+        if buf.gpuSkin:
+            joints, weights = buf.gpuJoints()
+            self.joints, self.weights = make(joints), make(weights)
+        else:
+            self.joints = self.weights = make(np.zeros((n, 4), np.float32))
         # the third uv set, else the first (noegl_opengl.dll's attribNUV.zw): noesis_py has none
         self.uv2 = make(np.asarray(buf.uvs, np.float32))
         self._uvs = {}
@@ -251,7 +264,7 @@ class GpuMesh:
     def sync(self, queue):
         """Upload the skinned positions, normals and tangents if they changed."""
         buf = self.buf
-        if self.version == buf.version:
+        if self.version == buf.version or not self.cpuSkin:
             return
         self.version = buf.version
         if not self.n:
@@ -385,7 +398,7 @@ class Renderer:
         self.meshLayout = device.create_bind_group_layout(entries=[
             uniform(0, VF), tex(1), samp(2), tex(3), tex(4), tex(5), tex(6), tex(7, "cube"), tex(8, "cube"), tex(9),
             samp(10)])
-        bonesLayout = device.create_bind_group_layout(entries=[
+        bonesLayout = self.bonesLayout = device.create_bind_group_layout(entries=[
             {"binding": 0, "visibility": wgpu.ShaderStage.VERTEX, "buffer": {"type": "read-only-storage"}}])
         self.modelLayout = device.create_pipeline_layout(
             bind_group_layouts=[self.globalsLayout, self.meshLayout, bonesLayout])
@@ -576,6 +589,28 @@ class Renderer:
     def gpuMesh(self, buf):
         return GpuMesh(self, buf)
 
+    def bones(self, count):
+        """A model's skinning palette on the GPU (its bind group for group 2), identity."""
+        import wgpu
+        count = max(1, int(count))
+        data = np.tile(np.eye(4, dtype=np.float32), (count, 1, 1))
+        buffer = self.device.create_buffer_with_data(data=data.tobytes(),
+                                                     usage=wgpu.BufferUsage.STORAGE | wgpu.BufferUsage.COPY_DST)
+        bind = self.device.create_bind_group(layout=self.bonesLayout, entries=[
+            {"binding": 0, "resource": {"buffer": buffer, "offset": 0, "size": buffer.size}}])
+        return Bones(buffer, bind, count)
+
+    def setBones(self, bones, palette):
+        """The palette ((bones, 4, 4) row-vector matrices, uploaded as they are: WGSL reads each
+        transposed, a column-vector matrix); None: the bind pose."""
+        if palette is None:
+            data = np.tile(np.eye(4, dtype=np.float32), (bones.count, 1, 1))
+        else:
+            data = np.zeros((bones.count, 4, 4), np.float32)
+            p = np.asarray(palette, np.float32)[:bones.count]
+            data[:len(p)] = p
+        self.queue.write_buffer(bones.buffer, 0, data.tobytes())
+
     # --- frames ---
 
     def ensureTarget(self, size):
@@ -616,6 +651,7 @@ class Renderer:
         if state.wireframe:
             rpass.set_pipeline(self.wirePipeline)
             for loader in loaders:
+                rpass.set_bind_group(2, bonesOf(loader, self.bonesBind))
                 for buf in loader.buffers:
                     if not drawable(buf):
                         continue
@@ -628,6 +664,7 @@ class Renderer:
                     rpass.draw_indexed(count, 1)
         else:
             for loader in loaders:
+                rpass.set_bind_group(2, bonesOf(loader, self.bonesBind))
                 for i in loader.order:
                     buf = loader.buffers[i]
                     if not drawable(buf):
@@ -646,6 +683,7 @@ class Renderer:
             from NoesisSwitches import OFF_OCCLUSION
             if state.textures and not state.off & OFF_OCCLUSION and state.viewMode == 0:
                 for loader in loaders:
+                    rpass.set_bind_group(2, bonesOf(loader, self.bonesBind))
                     for buf in loader.buffers:
                         lm = getattr(buf, "lightmapBind", None)
                         if lm is None or not drawable(buf):
@@ -672,6 +710,7 @@ class Renderer:
         spass.set_bind_group(0, self.shadowGlobalsBind)
         spass.set_bind_group(2, self.bonesBind)
         for loader in loaders:
+            spass.set_bind_group(2, bonesOf(loader, self.bonesBind))
             for buf in loader.buffers:
                 if not drawable(buf):
                     continue
@@ -799,6 +838,12 @@ class Renderer:
         if not hasattr(self, "_whiteBind"):
             self._whiteBind = self.imageBind(self.white.view)
         return self._whiteBind
+
+
+def bonesOf(loader, default):
+    """The bind group of a model's skinning palette (the identity one without)."""
+    bones = getattr(loader, "bones", None)
+    return bones.bind if bones is not None else default
 
 
 def drawable(buf):

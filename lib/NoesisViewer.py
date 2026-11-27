@@ -60,6 +60,17 @@ def saveImage(path, rgba, size):
     print("Saved " + path)
 
 
+def enclosingSphere(spheres):
+    """(centre, radius) around spheres (centre, radius each)."""
+    if len(spheres) == 1:
+        return spheres[0]
+    c = np.array([c for c, _ in spheres], np.float64)
+    r = np.array([r for _, r in spheres], np.float64)
+    lo, hi = (c - r[:, None]).min(axis=0), (c + r[:, None]).max(axis=0)
+    center = (lo + hi) / 2
+    return center, float(np.max(np.linalg.norm(c - center, axis=1) + r))
+
+
 def keyName(event):
     """A rendercanvas key event's key as the viewer matches it: letters lower case (with
     Shift too), the keypad's - / + / = as the main keys."""
@@ -166,10 +177,10 @@ class NoesisViewer:
         if poses == getattr(self, "_boundsPoses", None):
             return
         self._boundsPoses = poses
-        pts = self.posedPoints()
-        sphere = boundingSphere(pts) if len(pts) else None
-        if sphere is None:
+        spheres = [s for s in (loader.posedSphere() for _, _, loader in self.shownLoaders()) if s is not None]
+        if not spheres:
             return
+        sphere = enclosingSphere(spheres)
         if self.camera.bounds is None:
             self.camera.bounds = sphere
             return

@@ -80,6 +80,10 @@ class MeshBuffers:
             self.boneIndices, self.boneWeights = local, w / total
             self.skinned = True
         self.compact()
+        # skinned on the GPU (preview.wgsl, up to 4 weights a vertex); the CPU skins the others
+        self.gpuSkin = self.skinned and self.boneIndices.shape[1] <= 4
+        #: the palette the draw arrays are posed with (GPU-skinned meshes: posed on demand)
+        self.posedWith = None
         self.drawPositions, self.drawNormals, self.drawTangents = self.positions, self.normals, self.tangents
         # counts the changes of the draw arrays (the renderer uploads them again)
         self.version = 0
@@ -116,8 +120,18 @@ class MeshBuffers:
         if self.skinned:
             self.boneIndices, self.boneWeights = self.boneIndices[used], self.boneWeights[used]
 
+    def gpuJoints(self):
+        """(joints (n, 4) uint32, weights (n, 4) float32) for the GPU's skinning."""
+        n, k = self.boneIndices.shape
+        joints = np.zeros((n, 4), np.uint32)
+        weights = np.zeros((n, 4), np.float32)
+        joints[:, :k] = self.boneIndices
+        weights[:, :k] = self.boneWeights
+        return joints, weights
+
     def skin(self, palette):
         """palette: (bones, 4, 4) row-vector skinning matrices."""
+        self.posedWith = palette
         if not self.skinned:
             return
         m = np.einsum("vk,vkij->vij", self.boneWeights, palette[self.boneIndices])
@@ -132,6 +146,7 @@ class MeshBuffers:
         self.posed = True
 
     def bindPose(self):
+        self.posedWith = None
         self.drawPositions, self.drawNormals, self.drawTangents = self.positions, self.normals, self.tangents
         if self.posed:
             self.version += 1
@@ -184,6 +199,9 @@ class Pass:
         # bit 1: discard fully transparent fragments (the default blend); bit 5: the vertex
         # colours times the diffuse (NMATFLAG2_VCOLORMATDIFFUSE)
         bits = (2 if self.blend == shading.DEFAULT else 0) | (32 if self.colorTimesDiffuse else 0)
+        # bit 0: skinned by the vertex shader
+        if buf.gpuSkin and getattr(loader, "bones", None) is not None:
+            bits |= 1
         view = lambda t: t.view if t is not None else None
         self.bind = renderer.meshBind(meshUniform(s, self.alphaTest, bits), tex=view(maps["texture"]),
                                       nrm=view(normal), spec=view(maps["specular"]), mask=view(maps["opacity"]),
@@ -231,6 +249,8 @@ class NoesisLoader:
         self.bindCenter, self.radius = NoesisShadows.boundsSphere(np.concatenate(pts) if pts else np.zeros((0, 3)))
         self.palette = None
         self.poseVersion = 0
+        #: the skinning palette on the GPU (NoesisRenderer.Bones), None without bones
+        self.bones = None
 
         if self.animator.anims:
             print('Animations: ' + ', '.join('%s (%d frames)' % (a.name, a.numFrames) for a in self.animator.anims))
@@ -239,6 +259,9 @@ class NoesisLoader:
     # (NoesisRenderer.Renderer; None: the passes without their GPU side)
     def render(self, renderer=None):
         self.renderer = renderer
+        skeleton = self.animator.skeleton
+        if renderer is not None and skeleton is not None and any(b.gpuSkin for b in self.buffers):
+            self.bones = renderer.bones(skeleton.count)
         for buf in self.buffers:
             material = self.material(buf.material)
             buf.skip = bool(material is not None and getattr(material, "skipRender", 0))
@@ -288,7 +311,8 @@ class NoesisLoader:
         s = copy.copy(main.shading)
         s.path = PATH_LIGHTMAP
         diffuse = main.texture.view if main.texture is not None else None
-        return self.renderer.meshBind(meshUniform(s, 0.0, 16 if mask else 0), tex=texture.view, mask=diffuse)
+        bits = (16 if mask else 0) | (1 if buf.gpuSkin and self.bones is not None else 0)
+        return self.renderer.meshBind(meshUniform(s, 0.0, bits), tex=texture.view, mask=diffuse)
 
     def update(self, seconds, animate=True):
         if animate:
@@ -302,7 +326,12 @@ class NoesisLoader:
         self.palette = palette
         # counts the pose changes (the viewer's bounds follow them)
         self.poseVersion += 1
+        if self.bones is not None:
+            self.renderer.setBones(self.bones, palette)
         for buf in self.buffers:
+            if buf.gpuSkin and self.bones is not None:
+                # the vertex shader skins it; the arrays are posed when framing needs them
+                continue
             if palette is not None:
                 buf.skin(palette)
             else:
@@ -310,8 +339,36 @@ class NoesisLoader:
 
     def posedPositions(self):
         """The drawn vertices as they are posed now, for framing."""
-        pts = [b.drawPositions for b in self.buffers if len(b.drawPositions) and not getattr(b, "skip", False)]
+        pts = []
+        for b in self.buffers:
+            if not len(b.positions) or getattr(b, "skip", False):
+                continue
+            if b.gpuSkin and b.posedWith is not self.palette:
+                if self.palette is not None:
+                    b.skin(self.palette)
+                else:
+                    b.bindPose()
+            pts.append(b.drawPositions)
         return np.concatenate(pts) if pts else np.zeros((0, 3), np.float32)
+
+    def posedSphere(self):
+        """A sphere around the model as posed now, for the far plane: in the bind pose its
+        vertices' bounding sphere; posed, the one around the bind pose bounds moved by every
+        bone and unmoved (each vertex is a weighted mean of points in those), without skinning
+        the vertices."""
+        if self.palette is None:
+            from NoesisCamera import boundingSphere
+            pts = self.posedPositions()
+            return boundingSphere(pts) if len(pts) else None
+        m = np.asarray(self.palette, np.float64)
+        centers = np.asarray(self.bindCenter, np.float64) @ m[:, :3, :3] + m[:, 3, :3]
+        radii = float(self.radius) * np.linalg.norm(m[:, :3, :3], ord=2, axis=(1, 2))
+        # meshes without weights stay in the bind pose
+        centers = np.vstack([centers, np.asarray(self.bindCenter, np.float64)])
+        radii = np.append(radii, float(self.radius))
+        lo, hi = (centers - radii[:, None]).min(axis=0), (centers + radii[:, None]).max(axis=0)
+        center = (lo + hi) / 2
+        return center, float(np.max(np.linalg.norm(centers - center, axis=1) + radii))
 
     def posedCenter(self):
         """Where the model went (for the shadow map's fit)."""
