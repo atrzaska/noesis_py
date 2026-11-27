@@ -18,6 +18,7 @@ from rapi.decomp import (decompInflate, getInflatedSize, compressDeflate, decomp
     decompLZO, decompPRS, getPRSSize, decompLZNT1, getLZNT1Size, decompLZS01)
 from rapi.Context import Context
 import rapi.rpgimm as _imm
+import rapi.rpgeo
 from rapi.crypto import decryptAES, encryptAES
 from rapi.audio import decodeADPCMBlock, decodeXboxADPCMBlock
 from rapi.splines import splineToMeshBuffers
@@ -356,7 +357,7 @@ def rpgFeedMorphTargetPositionsOfs(morphPosAr, type, stride, offset):
     logNotImplementedMethod('rpgFeedMorphTargetPositionsOfs', locals())
 
 def rpgFlatNormals():
-    logNotImplementedMethod('rpgFlatNormals', locals())
+    rapi.rpgeo.flatNormals(this.context)
 
 def rpgGetMorphBase(*args):
     logNotImplementedMethod('rpgGetMorphBase', locals())
