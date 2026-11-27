@@ -136,9 +136,9 @@ def planeSpaceUVs(context):
             for r in (x, y, z):
                 length = np.sqrt(r[:, 1] * r[:, 1] + r[:, 0] * r[:, 0] + r[:, 2] * r[:, 2])
                 rescale = (length != 0) & (np.abs(F32(1.0) - length) > F32(0.001))
-                with np.errstate(divide="ignore", invalid="ignore"):
+                with np.errstate(divide="ignore", invalid="ignore", over="ignore"):
                     sc = (F32(1.0) / length) * (F32(1.0) / length)
-                rows.append(np.where(rescale[:, None], r * sc[:, None], r).astype(F32))
+                    rows.append(np.where(rescale[:, None], r * sc[:, None], r).astype(F32))
             ofs = [((F32(0.0) - p0[:, 0] * r[:, 0]) - r[:, 1] * p0[:, 1]) - r[:, 2] * p0[:, 2] for r in rows]
             values = []
             for k in range(3):
@@ -458,16 +458,15 @@ def sortTriangles(context):
     pieces = context.pieces
     classes = [classOf(context, p) for p in pieces]
     positions = poolPositions(pieces)
-    total = sum(p.vertexCount for p in pieces)
+    total = max([sum(p.vertexCount for p in pieces)] + [int(pos.max()) + 1 for pos in positions if len(pos)])
     poolPiece = np.full(total, -1, np.int64)
     poolVert = np.zeros(total, np.int64)
     tris, source = [], []
     for i, (p, pos) in enumerate(zip(pieces, positions)):
         if not len(p.triangles):
             continue
-        inside = pos < total
-        poolPiece[pos[inside]] = i
-        poolVert[pos[inside]] = np.arange(len(pos))[inside]
+        poolPiece[pos] = i
+        poolVert[pos] = np.arange(len(pos))
         t = validTriangles(p)
         tris.append(pos[t])
         source.append(np.full(len(t), i, np.int64))

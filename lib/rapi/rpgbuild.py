@@ -99,14 +99,16 @@ def poolPositions(pieces):
 
 
 def poolOwners(pieces, positions):
-    """For each pool position, the (piece, vertex) holding it (-1 for none)."""
-    total = sum(p.vertexCount for p in pieces)
+    """For each pool position, the (piece, vertex) holding it (-1 for none). After rpgOptimize
+    the pool can be larger than the pieces' vertices: vertices only dropped triangles reached
+    keep their positions."""
+    total = max([sum(p.vertexCount for p in pieces)] +
+                [int(pos.max()) + 1 for pos in positions if len(pos)])
     owner = np.full(total, -1, np.int64)
     vert = np.zeros(total, np.int64)
     for pi, pos in enumerate(positions):
-        inside = pos < total
-        owner[pos[inside]] = pi
-        vert[pos[inside]] = np.arange(len(pos))[inside]
+        owner[pos] = pi
+        vert[pos] = np.arange(len(pos))
     return owner, vert
 
 

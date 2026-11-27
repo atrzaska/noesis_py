@@ -272,3 +272,20 @@ def test_optimize_after_flat_normals_welds_per_face(rpg):
     m = mesh0()
     # the quad's two triangles share an edge; the third face has another normal
     assert len(m.positions) == 7
+
+
+def test_optimize_pool_keeps_vertices_of_dropped_triangles(rpg):
+    # material a's only triangle collapses (two corners merge) after its vertices joined the
+    # pool: b's vertices sit after them, and the model takes b's own vertices from there
+    rapi.rpgBindPositionBuffer(floats(0, 0, 0, 0, 0, 0, 1, 0, 0, 0, 1, 0, 0, 0, 1, 1, 1, 1), noesis.RPGEODATA_FLOAT, 12)
+    rapi.rpgSetMaterial("a")
+    commit([0, 1, 2])
+    rapi.rpgSetMaterial("b")
+    commit([3, 4, 5])
+    rapi.rpgOptimize()
+    (piece,) = rapi.this.context.pieces
+    assert piece.poolIndex.tolist() == [2, 3, 4]
+    (m,) = meshes()
+    assert m.matName == "b"
+    assert positionsOfTris(m) == [((0, 1, 0), (0, 0, 1), (1, 1, 1))]
+    assert [m.matName for m in rapi.rpgConstructModelAndSort().meshes] == ["b"]
