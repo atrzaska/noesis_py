@@ -156,15 +156,18 @@ screenshots. The window title is the file's name.
 | t | textures |
 | w | wireframe |
 | s | skeleton |
-| v | face culling (off by default, as in Noesis; two-sided materials are never culled) |
+| c / v | face culling (off by default, as in Noesis; two-sided materials are never culled) |
 | x | center model (fit the posed model in view at the current angles) |
 | z | reset camera |
+| ` | log lines on / off |
+| f | fullscreen (f or esc to leave) |
 | F2 | next model of a file with several |
+| F5 | reload the files with the same options (camera and view kept) |
 | m | draw all models |
 | b | background colour |
 | [ / ] / \\ | exposure down / up / reset |
 | F12, Cmd/Ctrl+Shift+S | screenshot (`noesis-py-<time>.png` in the working directory, without the help icon and the overlays) |
-| esc | quit |
+| esc | leave fullscreen, else quit |
 
 # Work In Progress
 

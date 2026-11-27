@@ -58,3 +58,29 @@ def test_mouse_rotates_pans_and_zooms():
     assert math.isclose(moved, 10 * 10.0 * 2 * math.tan(math.radians(30)) / 720, rel_tol=1e-9)
     v.onEvent({"event_type": "wheel", "dx": 0.0, "dy": -100.0, "x": 0.0, "y": 0.0})
     assert math.isclose(v.camera.distance, 9.0)
+
+
+def test_backtick_hides_the_log_lines():
+    import NoesisViewer
+    v = NoesisViewer.NoesisViewer([])
+    assert v.overlays.showLog
+    v.keyDown("`")
+    assert not v.overlays.showLog
+    v.keyDown("`")
+    assert v.overlays.showLog
+
+
+def test_c_toggles_face_culling_and_escape_leaves_fullscreen():
+    import NoesisViewer
+    v = NoesisViewer.NoesisViewer([])
+    before = v.view.faceCull
+    v.keyDown("c")
+    assert v.view.faceCull != before
+    quits = []
+    v.quit = lambda: quits.append(1)
+    v.fullscreen = True
+    v.toggleFullscreen = lambda: setattr(v, "fullscreen", False)
+    v.keyDown("Escape")
+    assert not v.fullscreen and not quits
+    v.keyDown("Escape")
+    assert quits == [1]

@@ -206,6 +206,8 @@ class Overlays:
         self.scale = scale
         self.flash = flash if flash is not None else Flash()
         self.log = recent if recent is not None else log
+        #: ` hides / shows the log lines (openoesis-gui's log window key)
+        self.showLog = True
         self.text = Text()
         self._fonts = None
 
@@ -222,7 +224,7 @@ class Overlays:
         """Into `layer` (a Layer) over a preview of `size` pixels."""
         at = now() if at is None else at
         flash = self.flash.current(at)
-        lines = self.log.visible(at)
+        lines = self.log.visible(at) if self.showLog else []
         if flash is not None:
             self.drawFlash(layer, *flash)
         if lines:

@@ -26,14 +26,17 @@ KEYBINDS = [
     ("T", "textures"),
     ("W", "wireframe"),
     ("S", "skeleton"),
-    ("V", "face culling"),
+    ("C / V", "face culling"),
     ("X", "center the model at the current frame"),
     ("Z", "reset the camera"),
+    ("`", "log lines on / off"),
+    ("F", "fullscreen (F or Esc to leave)"),
     ("F2", "next model of a file with several"),
+    ("F5", "reload with the same options"),
     ("M", "draw all models"),
     ("B", "background colour"),
     ("F12, Cmd/Ctrl+Shift+S", "save screenshot"),
-    ("Esc", "quit"),
+    ("Esc", "leave fullscreen, else quit"),
 ]
 
 MOUSE_HELP = ["Mouse: left drag rotates, right / middle drag pans, wheel zooms."]

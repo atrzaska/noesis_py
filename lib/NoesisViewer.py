@@ -105,6 +105,9 @@ class NoesisViewer:
         self.pendingScreenshot = False
         self.canvas = None
         self.buttons = set()
+        #: F: fullscreen, with the window's place and size to go back to
+        self.fullscreen = False
+        self.windowedRect = None
 
     @property
     def loaders(self):
@@ -269,13 +272,24 @@ class NoesisViewer:
         """A key pressed (keyName's names; `modifiers` rendercanvas' "Shift", "Control",
         "Meta", ...)."""
         toggles = {"l": ("lighting", "lighting"), "t": ("textures", "textures"), "w": ("wireframe", "wireframe"),
-                   "s": ("skeleton", "skeleton"), "v": ("faceCull", "face culling")}
+                   "s": ("skeleton", "skeleton"), "v": ("faceCull", "face culling"), "c": ("faceCull", "face culling")}
         if key == "F12" or (key == "s" and "Shift" in modifiers and ("Meta" in modifiers or "Control" in modifiers)):
             self.takeScreenshot()
             return
         if key == "Escape":
-            self.quit()
+            # Esc leaves fullscreen first, as openoesis-gui's
+            if self.fullscreen:
+                self.toggleFullscreen()
+            else:
+                self.quit()
             return
+        elif key == "f":
+            self.toggleFullscreen()
+        elif key == "F5":
+            self.reload()
+        elif key == "`":
+            self.overlays.showLog = not self.overlays.showLog
+            self.flash("log %s" % ("on" if self.overlays.showLog else "off"))
         elif self.materialKey(key):
             return
         elif key in toggles:
@@ -364,6 +378,40 @@ class NoesisViewer:
             self.camera.zoom(-e["dy"] / 100.0)
         elif kind == "resize":
             self.pixelRatio = float(e.get("pixel_ratio", 1.0)) or 1.0
+
+    def toggleFullscreen(self):
+        """F: the window fills the screen (F or Esc goes back), as openoesis-gui's."""
+        window = getattr(self.canvas, "_window", None) if self.canvas is not None else None
+        if window is None:
+            return
+        import glfw
+        if not self.fullscreen:
+            self.windowedRect = glfw.get_window_pos(window) + glfw.get_window_size(window)
+            monitor = glfw.get_primary_monitor()
+            mode = glfw.get_video_mode(monitor)
+            glfw.set_window_monitor(window, monitor, 0, 0, mode.size.width, mode.size.height, mode.refresh_rate)
+        else:
+            x, y, w, h = self.windowedRect
+            glfw.set_window_monitor(window, None, x, y, w, h, 0)
+        self.fullscreen = not self.fullscreen
+
+    def reload(self):
+        """F5: the files loaded again with the same options (openoesis-gui's reload); the
+        camera and view settings stay."""
+        app = getattr(noesis.this, "application", None)
+        if app is None or not hasattr(app, "loadFile"):
+            return
+        paths = [f.path for f in self.files]
+        app.models, app.textures, app.files = [], [], []
+        for path in paths:
+            app.loadFile(path)
+        if not app.files:
+            self.flash("reload failed")
+            return
+        self.files = app.files
+        self.load()
+        self.update(0.0)
+        self.flash("reloaded")
 
     def quit(self):
         if self.canvas is not None:
