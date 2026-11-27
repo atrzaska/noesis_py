@@ -8,6 +8,7 @@ import inc_noesis
 import rapi.pvr
 import rapi.image
 from rapi.Context import Context
+from rapi.splines import splineToMeshBuffers
 from rapi.mathfn import swapEndianArray, beckmannToBlinnPhong, blinnPhongToBeckmann
 from rapi.host import (getInputName, getOutputName, getLastCheckedName, checkFileExt,
     getLocalFileName, getExtensionlessName, getDirForFilePath, checkFileExists, loadIntoByteArray,
@@ -598,10 +599,6 @@ def setPreviewOption(key, value):
 def getPreviewOption(key, default=None):
     # noesis_py only: lets the viewer read options set by the loading plugin
     return this.previewOptions.get(key, default)
-
-def splineToMeshBuffers(spline, tmat, unk_1, unk_0_05, unk_3_0, unk_2):
-    logNotImplementedMethod('splineToMeshBuffers', locals())
-
 
 def unpackPS2VIF(*args):
     logNotImplementedMethod('unpackPS2VIF', locals())

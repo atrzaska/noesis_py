@@ -40,6 +40,7 @@ from noesis.mathops import (validateListType, validateListTypes, vec3Validate, q
     transformBitsArray, transformBitsInverseArray, planeFromPoints, cubicBezier3D, bezier3D,
     bezierTangent3D, morton2D, log2, getMFFP, encodeMFFP, getArbitraryFloat, encodeArbitraryFloat,
     nybbleSwap, lerpSamples, swapEndianArray, deinterleaveBytes, interleaveUniformBytes)
+from noesis.splines import getCharSplineSet
 from util import logNotImplementedMethod
 
 BITSTREAMFL_BIGENDIAN = 65536
@@ -333,9 +334,6 @@ this.application = None  # the running NoesisApplication (openFile)
 
 def freeModule(handle):
     this.modules.pop(handle, None)
-
-def getCharSplineSet(char):
-    logNotImplementedMethod('getCharSplineSet', locals())
 
 def instantiateModule():
     """A module instance: its own rapi state (file names and rpgeo context); returns a handle."""
