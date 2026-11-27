@@ -80,6 +80,12 @@ mergeKeyFramedFloats from the engine. `lib/util/textures.py` loads/saves texture
 registered image handlers, else built-in readers (PNG/JPEG/BMP/TGA/GIF via pygame, DDS) and
 writers (PNG, TGA, BMP, DDS).
 
+The math functions (vec3/vec4/mat43/mat44/quat/angles, lerps, bit and float helpers,
+validateListType) live in `lib/noesis/mathops.py`: ported from openoesis' engine math, they
+compute in 32-bit float (numpy float32 scalars) in the engine's operation order and raise
+NoesisPython's RuntimeError messages; `lib/noesis/splines.py` has the glyph splines
+(`char_splines.bin`, the engine's glyph table) and splineToMeshBuffers.
+
 `lib/util/` holds non-API helpers, notably `logNotImplementedMethod(name, args)` which prints only
 when `DEBUG=true` — every stub calls it so you can see what a given plugin actually needs.
 

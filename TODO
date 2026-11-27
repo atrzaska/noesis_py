@@ -2,7 +2,7 @@ Known gaps (checked 2026-11-16 against master; signatures against NoesisPython.d
 openoesis' spec/api.json):
 
 - API signatures: 128 stubs still take *args, 176 functions of the current API don't exist,
-  and 9 take fewer arguments than the DLL allows: rapi.swapEndianArray, imageDecodeRawPal,
+  and 8 take fewer arguments than the DLL allows: imageDecodeRawPal,
   imageNormalMapFromHeightMap, imageFromMortonOrder, imageKernelProcess, decryptAES,
   loadTexByHandler, rpgSetUVScaleBias, rpgBindUserDataBuffer.
 - rapi.setPreviewOption("setAngOfs", "0 180 0") (default preview rotation) is stored but the
