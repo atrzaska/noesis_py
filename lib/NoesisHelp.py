@@ -26,7 +26,7 @@ KEYBINDS = [
     ("T", "textures"),
     ("W", "wireframe"),
     ("S", "skeleton"),
-    ("C / V", "face culling"),
+    ("V", "face culling"),
     ("X", "center the model at the current frame"),
     ("Z", "reset the camera"),
     ("`", "log lines on / off"),

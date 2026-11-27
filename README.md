@@ -156,7 +156,7 @@ screenshots. The window title is the file's name.
 | t | textures |
 | w | wireframe |
 | s | skeleton |
-| c / v | face culling (off by default, as in Noesis; two-sided materials are never culled) |
+| v | face culling (off by default, as in Noesis; two-sided materials are never culled) |
 | x | center model (fit the posed model in view at the current angles) |
 | z | reset camera |
 | ` | log lines on / off |

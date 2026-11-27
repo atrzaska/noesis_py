@@ -71,11 +71,11 @@ def test_backtick_hides_the_log_lines():
     assert v.overlays.showLog
 
 
-def test_c_toggles_face_culling_and_escape_leaves_fullscreen():
+def test_v_toggles_face_culling_and_escape_leaves_fullscreen():
     import NoesisViewer
     v = NoesisViewer.NoesisViewer([])
     before = v.view.faceCull
-    v.keyDown("c")
+    v.keyDown("v")
     assert v.view.faceCull != before
     quits = []
     v.quit = lambda: quits.append(1)

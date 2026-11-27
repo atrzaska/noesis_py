@@ -272,7 +272,7 @@ class NoesisViewer:
         """A key pressed (keyName's names; `modifiers` rendercanvas' "Shift", "Control",
         "Meta", ...)."""
         toggles = {"l": ("lighting", "lighting"), "t": ("textures", "textures"), "w": ("wireframe", "wireframe"),
-                   "s": ("skeleton", "skeleton"), "v": ("faceCull", "face culling"), "c": ("faceCull", "face culling")}
+                   "s": ("skeleton", "skeleton"), "v": ("faceCull", "face culling")}
         if key == "F12" or (key == "s" and "Shift" in modifiers and ("Meta" in modifiers or "Control" in modifiers)):
             self.takeScreenshot()
             return
