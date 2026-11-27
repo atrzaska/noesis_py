@@ -58,8 +58,26 @@ this.previewOptions = {}
 def createProceduralAnim(bones, animations, numFrames):
     logNotImplementedMethod('createProceduralAnim', locals())
 
-def createTriStrip(*args):
-    logNotImplementedMethod('createTriStrip', locals())
+def createTriStrip(triangles, stripEnder=-1):
+    """A triangle strip for a list/tuple of triangle list indices (each 0..0xFFFF), as a tuple
+    (NoesisPython.dll 18006c8f0, NvTriStrip in rapi/tristrip.py). A negative ender joins the
+    strips with degenerates (rpgGenerateStripLists), otherwise strips end with it
+    (rpgGenerateStripListsEx)."""
+    import rapi.tristrip
+
+    if not isinstance(triangles, (list, tuple)):
+        raise RuntimeError("Indices must be in list form.")
+    indices = []
+    for item in triangles:
+        # PyArg_Parse("i") leaves -1 behind when the item is not an int
+        v = item if isinstance(item, int) and -2 ** 31 <= item < 2 ** 31 else -1
+        if v & 0xFFFFFFFF > 0xFFFF:
+            raise RuntimeError("Provided index out of range.")
+        indices.append(v)
+    strip = rapi.tristrip.triStrip(indices, stripEnder if stripEnder >= 0 else None)
+    if strip is None:
+        raise RuntimeError("Error generating strip list.")
+    return tuple(strip)
 
 def _dataElements(data, count, type, bigEndian):
     """count values of an RPGEODATA_ type from the start of a buffer (NoesisPython's
