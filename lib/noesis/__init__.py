@@ -2,7 +2,6 @@ import sys
 import struct
 import math
 from noesis.Handler import Handler
-from noesis.NoeModule import NoeModule
 from noesis.AllocType import (dangle, allocType, allocBytes, getFloat16, encodeFloat16, bsReadBytes,
     bsReadBits, bsReadRevBits, bsReadBool, bsReadByte, bsReadUByte, bsReadShort, bsReadUShort,
     bsReadInt, bsReadUInt, bsReadInt64, bsReadUInt64, bsReadFloat, bsReadDouble, bsReadUInt24,
@@ -312,7 +311,10 @@ TILE_CHOP_FLAG_MIRROR_Y = 33554432
 
 this = sys.modules[__name__]
 this.plugins = []
-this.this.modules = []
+this.modules = {}  # instantiateModule handle -> saved rapi state
+this.nextModuleHandle = 1
+this.rapiStack = []  # pushRAPIContext / setModuleRAPI
+this.storedRapi = None
 
 def addOption(handle, option, description, flags):
     return handle.addOption(option, description, flags)
@@ -451,8 +453,8 @@ def deinterleaveBytes(*args):
 def disableFormatByDescription(*args):
     logNotImplementedMethod('disableFormatByDescription', locals())
 
-def doException(name):
-    raise ValueError(name)
+def doException(text):
+    raise RuntimeError(text)
 
 def encodeMFFP(*args):
     logNotImplementedMethod('encodeMFFP', locals())
@@ -460,8 +462,8 @@ def encodeMFFP(*args):
 def fileIsLoadable(*args):
     logNotImplementedMethod('fileIsLoadable', locals())
 
-def freeModule(module):
-    logNotImplementedMethod('freeModule', locals())
+def freeModule(handle):
+    this.modules.pop(handle, None)
 
 def getAPIVersion(*args):
     logNotImplementedMethod('getAPIVersion', locals())
@@ -503,9 +505,11 @@ def hermiteLerp(*args):
     logNotImplementedMethod('hermiteLerp', locals())
 
 def instantiateModule():
-    module = NoeModule()
-    this.modules.append(module)
-    return module
+    """A module instance: its own rapi state (file names and rpgeo context); returns a handle."""
+    handle = this.nextModuleHandle
+    this.nextModuleHandle += 1
+    this.modules[handle] = (None, None, None, None)
+    return handle
 
 def isPreviewModuleRAPIValid():
     logNotImplementedMethod('isPreviewModuleRAPIValid', locals())
@@ -1159,7 +1163,46 @@ def setHandlerWriteRGBA(handle, callback):
     handle.writeRGBA = callback
 
 def setModuleRAPI(handle):
-    logNotImplementedMethod('setModuleRAPI', locals())
+    """Make rapi act on the module's state; a negative handle switches back to the state before
+    the first switch."""
+    if handle < 0:
+        if this.rapiStack:
+            _restoreRapi(this.rapiStack.pop(0))
+            this.rapiStack.clear()
+        return
+    if handle not in this.modules:
+        doException("Invalid module handle.")
+    if not this.rapiStack:
+        this.rapiStack.append(_captureRapi())
+    _restoreRapi(this.modules[handle])
+
+
+def pushRAPIContext():
+    this.rapiStack.append(_captureRapi())
+
+
+def popRAPIContext():
+    if this.rapiStack:
+        _restoreRapi(this.rapiStack.pop())
+
+
+def storeCurrentRAPI():
+    this.storedRapi = _captureRapi()
+
+
+def restoreCurrentRAPI():
+    if this.storedRapi is not None:
+        _restoreRapi(this.storedRapi)
+
+
+def _captureRapi():
+    import rapi
+    return (rapi.this.inputName, rapi.this.outputName, rapi.this.lastCheckedName, rapi.this.context)
+
+
+def _restoreRapi(saved):
+    import rapi
+    rapi.this.inputName, rapi.this.outputName, rapi.this.lastCheckedName, rapi.this.context = saved
 
 def setPreviewModuleRAPI():
     logNotImplementedMethod('setPreviewModuleRAPI', locals())

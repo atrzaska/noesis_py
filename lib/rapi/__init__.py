@@ -14,6 +14,8 @@ from util import logNotImplementedMethod
 this = sys.modules[__name__]
 this.context = None
 this.lastCheckedName = None
+this.inputName = None  # the file being loaded (getInputName)
+this.outputName = None  # the file being written (getOutputName)
 this.previewOptions = {}
 
 UNPACK_DTYPES = {
