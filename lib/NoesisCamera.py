@@ -18,6 +18,10 @@ NEAR_FRACTION = 0.01
 BOUNDS_MARGIN = 1.5
 
 
+#: orbit speed of a left drag, as openoesis-gui's (and pddt-player's free camera)
+ROTATE_DEGREES_PER_PIXEL = math.degrees(0.005)
+
+
 def rotX(deg):
     s, c = math.sin(math.radians(deg)), math.cos(math.radians(deg))
     return np.array([[1, 0, 0], [0, c, -s], [0, s, c]], dtype=np.float64)
@@ -114,9 +118,10 @@ class OrbitCamera:
         """True when the view mirrors the scene (swapHandedness): front faces turn around."""
         return np.linalg.det(self.basis) < 0
 
-    def rotate(self, dx, dy, degreesPerPixel=1.0):
-        """Mouse drag in pixels (left button): a degree per pixel, as noesis_py always had."""
-        self.yaw -= dx * degreesPerPixel
+    def rotate(self, dx, dy, degreesPerPixel=ROTATE_DEGREES_PER_PIXEL):
+        """Mouse drag in (logical) pixels (left button), as openoesis-gui's camera.rs: dragging
+        right turns the model right (yaw grows), 0.005 radians per pixel."""
+        self.yaw += dx * degreesPerPixel
         self.pitch += dy * degreesPerPixel
 
     def pan(self, dx, dy, height):

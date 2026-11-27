@@ -47,8 +47,9 @@ def test_mouse_rotates_pans_and_zooms():
     v = viewer()
     v.onEvent({"event_type": "pointer_down", "x": 100.0, "y": 100.0, "button": 1})
     v.onEvent({"event_type": "pointer_move", "x": 110.0, "y": 95.0, "button": 0})
-    # a degree per logical pixel
-    assert (v.camera.yaw, v.camera.pitch) == (-10.0, -5.0)
+    # as openoesis-gui: 0.005 radians per logical pixel, dragging right turns the model right
+    k = math.degrees(0.005)
+    assert math.isclose(v.camera.yaw, 10 * k) and math.isclose(v.camera.pitch, -5 * k)
     v.onEvent({"event_type": "pointer_up", "x": 110.0, "y": 95.0, "button": 1})
     v.onEvent({"event_type": "pointer_down", "x": 110.0, "y": 95.0, "button": 2})
     center = v.camera.center.copy()
