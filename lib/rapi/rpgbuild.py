@@ -459,14 +459,19 @@ def meshArray(mesh, name):
             value = arrays["boneWeights"]
         elif name == "boneIndexBuffer":
             value = arrays["boneIndices"]
+        elif name == "tangents":
+            value = arrays["tangents"]  # (n, 4): xyz, bitangent sign
         else:
             value = None
         return value if value is not None and len(value) else None
     value = d.get(attr) if attr in d else getattr(mesh, attr, None)
     if name == "indices":
         return np.asarray(value, np.int64).reshape(-1) if value is not None and len(value) else None
+    if name == "tangents":
+        # as the plugin set it ((n, 4) or NoeMat43s); the viewer converts (NoesisTangents)
+        return value if value is not None and len(value) else None
     if name in ("weights", "boneIndexBuffer"):
-        if value and isinstance(value[0], inc_noesis.NoeVertWeight):
+        if value is not None and len(value) and isinstance(value[0], inc_noesis.NoeVertWeight):
             idx, wts = _weightRows(value)
             return wts if name == "weights" else idx
         if name == "boneIndexBuffer" and "boneIndexBuffer" in d:
