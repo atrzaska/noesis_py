@@ -1,6 +1,5 @@
 import numpy as np
 import noesis
-import rapi
 
 # Skeleton + animation playback for the viewer.
 #
@@ -202,9 +201,10 @@ class FrameMatAnim:
 
 
 class Animator:
-    """Plays a model's animations; speed from setPreviewOption("setAnimSpeed")."""
+    """Plays a model's animations; `speed` (frames per second) is setPreviewOption("setAnimSpeed"),
+    None for each animation's frame rate."""
 
-    def __init__(self, model):
+    def __init__(self, model, speed=None):
         self.skeleton = Skeleton(model.bones) if getattr(model, "bones", None) else None
         self.anims = []
         if self.skeleton:
@@ -217,8 +217,7 @@ class Animator:
         self.frame = 0.0
         self.playing = True
         self.bindPose = False
-        speed = rapi.getPreviewOption("setAnimSpeed") if hasattr(rapi, "getPreviewOption") else None
-        self.speed = float(speed) if speed else None
+        self.speed = speed
         self._cache = (None, None)
 
     @property
@@ -244,12 +243,28 @@ class Animator:
             self.current = (self.current + delta) % len(self.anims)
             self.frame = 0.0
 
-    def skinMatrices(self):
-        """(bones, 4, 4) skinning matrices for the current frame, or None (bind pose)."""
+    def pose(self):
+        """(skinning matrices (bones, 4, 4), world bone matrices) for the current frame, or None
+        (bind pose)."""
         anim = self.anim
         if not anim or self.bindPose:
             return None
         key = (self.current, int(self.frame))
         if self._cache[0] != key:
-            self._cache = (key, self.skeleton.skinMatrices(anim.local(int(self.frame))))
+            world = self.skeleton.world(anim.local(int(self.frame)))
+            self._cache = (key, (self.skeleton.invBind @ world, world))
         return self._cache[1]
+
+    def skinMatrices(self):
+        """(bones, 4, 4) skinning matrices for the current frame, or None (bind pose)."""
+        pose = self.pose()
+        return pose[0] if pose is not None else None
+
+    def joints(self, animated=True):
+        """(bones, 3) model-space joint positions (the current frame, else the bind pose) and
+        the parent indices, or None without a skeleton."""
+        if not self.skeleton:
+            return None
+        pose = self.pose() if animated else None
+        world = pose[1] if pose is not None else self.skeleton.bind
+        return world[:, 3, :3], self.skeleton.parents
