@@ -34,6 +34,7 @@ pygame-ce (fonts and image files), wgpu, rendercanvas and glfw (the preview).
     noesis model.pmx -o model.mqo          # convert with the writer for the output extension
     noesis --plugins ~/my_plugins model.bin  # extra plugin folder (repeatable), searched first
     noesis --help                          # usage and every option the plugins registered
+    noesis model.pmx -pmxvmd m.vmd --frame 600   # start paused at animation frame 600
     DEBUG=true noesis model.fbx
     test                                   # run the API tests (pytest)
 

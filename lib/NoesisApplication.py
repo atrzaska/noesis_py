@@ -22,12 +22,13 @@ USAGE = """Usage: noesis <file1> <file2> ... [-option [arg] ...]
   --screenshot OUT.png  render one frame, save it and quit
   --background R,G,B    background colour (0..1 each; default black)
   --exposure X          brightness multiplier (default 1)
-  --shadows             start with shadows on (the 2 key; not in Noesis)"""
+  --shadows             start with shadows on (the 2 key; not in Noesis)
+  --frame N             start paused at animation frame N (--screenshot renders that frame)"""
 
 # noesis_py's own options: name -> whether it takes an argument
 OUTPUT_OPTIONS = {"-o": True, "--output": True}
 # the viewer's options (not Noesis'): passed to NoesisViewer, not to plugins
-VIEWER_OPTIONS = {"--screenshot": True, "--background": True, "--exposure": True, "--shadows": False}
+VIEWER_OPTIONS = {"--screenshot": True, "--background": True, "--exposure": True, "--shadows": False, "--frame": True}
 
 
 def viewerOptions(options):
@@ -39,7 +40,7 @@ def viewerOptions(options):
         value = options.pop(name)
         if name == "--background":
             value = tuple(float(c) for c in value.split(","))[:3]
-        elif name == "--exposure":
+        elif name in ("--exposure", "--frame"):
             value = float(value)
         elif name == "--shadows":
             value = True

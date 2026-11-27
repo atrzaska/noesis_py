@@ -96,11 +96,13 @@ def cocoaWindow(window):
 
 
 class NoesisViewer:
-    def __init__(self, files, screenshot=None, background=None, exposure=None, shadows=False):
+    def __init__(self, files, screenshot=None, background=None, exposure=None, shadows=False, frame=None):
         if files and not isinstance(files[0], PreviewFile):
             files = [PreviewFile(".", files)]  # a plain model list
         self.files = files
         self.screenshot = screenshot
+        #: --frame: the animation frame the first load starts paused at (openoesis-gui's --frame)
+        self.startFrame = frame
         self.view = ViewState()
         if background is not None:
             self.view.background = tuple(background)
@@ -177,6 +179,13 @@ class NoesisViewer:
             if f.options.oneShots.get("setAnimPlay"):
                 for loader in f.loaders:
                     loader.animator.playing = True
+        if self.startFrame is not None:
+            for loader in self.loaders:
+                a = loader.animator
+                if a.anim:
+                    a.frame = min(max(self.startFrame, 0.0), max(a.anim.numFrames - 1, 0))
+                a.playing = False
+            self.startFrame = None  # only the first load; F5 starts over at frame 0
 
     def makeCamera(self):
         # the first file's preview angles (setAngOfs / swapHandedness) turn the orbit frame
