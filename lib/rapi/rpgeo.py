@@ -230,17 +230,17 @@ def optimize(context):
 
     # the new pool: each key at its first use
     uniq, first = np.unique(flatKeys, return_index=True)
-    if len(uniq) >= INDEX_LIMIT - 1:
+    order = np.argsort(first, kind="stable")
+    rank = np.empty(len(uniq), np.int64)
+    rank[order] = np.arange(len(uniq))
+    tris = rank[np.searchsorted(uniq, flatKeys)].reshape(-1, 3)
+    poolMesh, poolVert = flatMesh[first[order]], flatVert[first[order]]
+    keep = (tris[:, 0] != tris[:, 1]) & (tris[:, 0] != tris[:, 2]) & (tris[:, 1] != tris[:, 2])
+    tris, triSource = tris[keep], cornerMesh[keep]
+    if len(tris) and (tris.max(axis=1) - tris.min(axis=1) >= INDEX_LIMIT).any():
+        # a triangle spans the index limit: its fresh copies move every later pool position,
+        # so merge one corner at a time (the same up to that triangle)
         tris, triSource, poolMesh, poolVert = _mergeWithLimit(flatKeys, flatMesh, flatVert)
-    else:
-        # no triangle can span the limit: merge all corners at once
-        order = np.argsort(first, kind="stable")
-        rank = np.empty(len(uniq), np.int64)
-        rank[order] = np.arange(len(uniq))
-        tris = rank[np.searchsorted(uniq, flatKeys)].reshape(-1, 3)
-        poolMesh, poolVert = flatMesh[first[order]], flatVert[first[order]]
-        keep = (tris[:, 0] != tris[:, 1]) & (tris[:, 0] != tris[:, 2]) & (tris[:, 1] != tris[:, 2])
-        tris, triSource = tris[keep], cornerMesh[keep]
     if not len(tris):
         return
 
@@ -267,7 +267,7 @@ def optimize(context):
 
 
 def _mergeWithLimit(flatKeys, flatMesh, flatVert):
-    """The merge one corner at a time, for pools large enough to reach the index limit."""
+    """The merge one corner at a time, with the fresh copies of triangles spanning the limit."""
     seen = {}
     poolMesh, poolVert = [], []
     tris, source = [], []
