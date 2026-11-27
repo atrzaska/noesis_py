@@ -31,7 +31,7 @@ MATERIAL_SWITCHES = [
     ("9", OFF_GAMMA, "gamma correction"),
 ]
 
-#: the 0 key's views (NoesisGLSL VIEW_*)
+#: the 0 key's views (preview.wgsl VIEW_*)
 VIEW_NAMES = ["final", "normals", "shadow mask", "lighting only", "albedo only", "clay (geometry only)"]
 VIEW_SHADOW = 2
 VIEW_CLAY = 5

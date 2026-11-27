@@ -3,8 +3,9 @@
 an orthographic shadow map fitted to what the camera looks at (camera.rs shadow_focus), depth
 over the whole scene so whatever stands between the light and the focus casts; meshes around
 the whole shadowed area (sky domes, cloud shells, floors) cast none; receivers look the map up
-a normal offset (1.5 texels) towards the light. The shader side is NoesisGLSL.shadowAt. Column
-vector matrices (numpy), GL's clip space."""
+a normal offset (1.5 texels) towards the light. The shader side is preview.wgsl's shadow_at.
+Column vector matrices (numpy), GL's clip space (NoesisRenderer.globalsData turns the depth into
+wgpu's 0..1)."""
 import math
 
 import numpy as np

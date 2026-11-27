@@ -1,5 +1,5 @@
 """How Noesis' GL renderer (noegl_opengl.dll) draws a mesh, on the CPU side (a port of
-openoesis-gui's shading.rs / render.rs; no GL calls here):
+openoesis-gui's shading.rs / render.rs; no GPU calls here):
 
 - the engine's two default lights per model (noesis.dll 1801217a0 defaults, 180113680
   placement): point lights on the light axis through the centre of the model's bind pose
@@ -17,7 +17,8 @@ openoesis-gui's shading.rs / render.rs; no GL calls here):
 - which path a mesh takes (meshShading: fixed-function, unlit, the per-pixel lighting shader,
   the PBR shader or the basic blend shader), the 64-bit feature mask the renderer selects its
   shader tokens by, and the shader constants (the renderer's mesh draw 18000f270 and shader
-  setup 18000cde0 / 18000ca40 / 18000c930). The shader side is NoesisGLSL.py.
+  setup 18000cde0 / 18000ca40 / 18000c930). The shader side is lib/shaders/preview.wgsl
+  (openoesis'), drawn by NoesisRenderer.
 """
 import numpy as np
 
@@ -60,7 +61,7 @@ NMATFLAG2_PBR_ROUGHNESS_NRMBLUE = 1 << 12
 NMATFLAG2_OCCL_GREEN = 1 << 13
 NMATFLAG2_PBR_METAL_SPECBLUE = 1 << 14
 
-# the paths a mesh is drawn by (NoesisGLSL PATH_*)
+# the paths a mesh is drawn by (preview.wgsl PATH_*)
 PATH_FIXED = 0
 PATH_UNLIT = 1
 PATH_PPL = 2
@@ -221,14 +222,6 @@ def fixedLit(material, hasNormals, flatNormals, drawsVertexColors):
     return hasNormals and not flatNormals and not drawsVertexColors
 
 
-def fixedLightColors(light, diffuse):
-    """GL light colours (ambient, diffuse RGBA) the renderer sets for a mesh: the light's
-    times the material's diffuse colour."""
-    d = diffuse
-    a, k = light["ambient"], light["diffuse"]
-    return (a * d[0], a * d[1], a * d[2], 1.0), (k * d[0], k * d[1], k * d[2], 1.0)
-
-
 # --- the shaders: per-pixel lighting and PBR (openoesis shading.rs mesh_shading) ---
 
 # the engine's material defaults (noesis.dll 180038e40 / 180038ec0), where a NoeMaterial lacks
@@ -315,7 +308,7 @@ class Available:
 
 
 class Shading:
-    """Everything the shaders need for one mesh with one material (NoesisGLSL's uniforms):
+    """Everything the shaders need for one mesh with one material (preview.wgsl's Mesh uniform):
     the path (and `fallback`, the path with per-pixel lighting off), the feature mask and the
     constants."""
 
@@ -484,9 +477,9 @@ FLT_MAX = 3.4028234663852886e38
 
 
 def effectivePath(shading, lighting=True, perPixel=True):
-    """The path a mesh is drawn by under the view switches: lighting off draws it unlit,
-    per-pixel lighting off (Noesis' "Force disable PPL") falls back to the fixed-function
-    path (or unlit)."""
+    """The path a mesh is drawn by under the view switches (preview.wgsl's shading_path):
+    lighting off draws it unlit, per-pixel lighting off (Noesis' "Force disable PPL") falls
+    back to the fixed-function path (or unlit)."""
     path = shading.path
     if path in (PATH_PPL, PATH_PBR, PATH_BASIC) and not perPixel:
         path = shading.fallback
