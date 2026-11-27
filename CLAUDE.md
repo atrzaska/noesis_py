@@ -23,6 +23,7 @@ noesis a.pmx b.pmd              # multiple models load into one scene
 DEBUG=true noesis model.pmx     # logs every not-yet-implemented API method that gets called
 SCALE=2 noesis model.pmx        # 2x window size
 cleanup                         # bin/cleanup: removes all *.pyc and .DS_Store
+test                            # bin/test: pytest tests/ (args go to pytest)
 ```
 
 - Requires **cpython3 / pip3** (`python3`, `pip3` on PATH) and **direnv**. The codebase was migrated
@@ -33,8 +34,11 @@ cleanup                         # bin/cleanup: removes all *.pyc and .DS_Store
 - pygame-ce (drop-in `import pygame` fork) is used because it ships wheels with image support for
   current Python; a source-built pygame lacks it (no PNG).
 - No Pillow: image decoding (`rapi/image.py`: DXT1/3/5, ATI1/2, raw formats) and `rapi/pvr.py` use numpy.
-- No test runner and no linter are configured. `lib/plugins/fmt_noetests.py` is a ported Noesis
-  self-test plugin, not a CI suite.
+- Tests: `test` (bin/test) runs pytest on `tests/` (pytest comes from requirements.txt via
+  `setup`). The API tests are ported from openoesis (`~/Documents/noesis_rs/tests`) and only use
+  `noesis`/`rapi`/`inc_noesis`; `tests/test_noetests.py` holds values captured from real Noesis —
+  never change an expectation to match noesis_py. Add tests with every change. No linter.
+  `lib/plugins/fmt_noetests.py` is the same self-test as a Noesis plugin.
 
 ### Finding unimplemented work
 The README's recommended workflow uses `ag` (the_silver_searcher):
