@@ -17,6 +17,7 @@ from rapi.imageops import (imageDecodeRaw, imageDecodeDXT, imageDecodeRawPal, im
 from rapi.decomp import (decompInflate, getInflatedSize, compressDeflate, decompLZMA, decompLZ4,
     decompLZO, decompPRS, getPRSSize, decompLZNT1, getLZNT1Size, decompLZS01)
 from rapi.Context import Context
+import rapi.rpgimm as _imm
 from rapi.crypto import decryptAES, encryptAES
 from rapi.audio import decodeADPCMBlock, decodeXboxADPCMBlock
 from rapi.splines import splineToMeshBuffers
@@ -151,179 +152,86 @@ def imageUntwiddlePS2(*args):
 def imageUntwiddlePSP(*args):
     logNotImplementedMethod('imageUntwiddlePSP', locals())
 
+# immediate mode (rapi/rpgimm.py)
+
 def immBegin(shape):
-    logNotImplementedMethod('immBegin', locals())
-
-def immBoneIndex(boneIndex):
-    logNotImplementedMethod('immBoneIndex', locals())
-
-def immBoneIndexb(*args):
-    logNotImplementedMethod('immBoneIndexb', locals())
-
-def immBoneIndexi(*args):
-    logNotImplementedMethod('immBoneIndexi', locals())
-
-def immBoneIndexs(*args):
-    logNotImplementedMethod('immBoneIndexs', locals())
-
-def immBoneIndexub(*args):
-    logNotImplementedMethod('immBoneIndexub', locals())
-
-def immBoneIndexui(*args):
-    logNotImplementedMethod('immBoneIndexui', locals())
-
-def immBoneIndexus(*args):
-    logNotImplementedMethod('immBoneIndexus', locals())
-
-def immBoneIndexX(*args):
-    logNotImplementedMethod('immBoneIndexX', locals())
-
-def immBoneWeight(boneWeight):
-    logNotImplementedMethod('immBoneWeight', locals())
-
-def immBoneWeightf(*args):
-    logNotImplementedMethod('immBoneWeightf', locals())
-
-def immBoneWeighthf(*args):
-    logNotImplementedMethod('immBoneWeighthf', locals())
-
-def immBoneWeightub(*args):
-    logNotImplementedMethod('immBoneWeightub', locals())
-
-def immBoneWeightus(*args):
-    logNotImplementedMethod('immBoneWeightus', locals())
-
-def immBoneWeightX(*args):
-    logNotImplementedMethod('immBoneWeightX', locals())
-
-def immColor3(*args):
-    logNotImplementedMethod('immColor3', locals())
-
-def immColor3f(*args):
-    logNotImplementedMethod('immColor3f', locals())
-
-def immColor3hf(*args):
-    logNotImplementedMethod('immColor3hf', locals())
-
-def immColor3s(*args):
-    logNotImplementedMethod('immColor3s', locals())
-
-def immColor3us(*args):
-    logNotImplementedMethod('immColor3us', locals())
-
-def immColor4(color):
-    logNotImplementedMethod('immColor4', locals())
-
-def immColor4f(*args):
-    logNotImplementedMethod('immColor4f', locals())
-
-def immColor4hf(*args):
-    logNotImplementedMethod('immColor4hf', locals())
-
-def immColor4s(*args):
-    logNotImplementedMethod('immColor4s', locals())
-
-def immColor4us(*args):
-    logNotImplementedMethod('immColor4us', locals())
-
-def immColorX(*args):
-    logNotImplementedMethod('immColorX', locals())
+    _imm.begin(this.context, shape)
 
 def immEnd():
-    logNotImplementedMethod('immEnd', locals())
+    _imm.end(this.context)
 
-def immLMUV2(lmuv):
-    logNotImplementedMethod('immLMUV2', locals())
-
-def immLMUV2f(*args):
-    logNotImplementedMethod('immLMUV2f', locals())
-
-def immLMUV2hf(*args):
-    logNotImplementedMethod('immLMUV2hf', locals())
-
-def immLMUV2s(*args):
-    logNotImplementedMethod('immLMUV2s', locals())
-
-def immLMUV2us(*args):
-    logNotImplementedMethod('immLMUV2us', locals())
-
-def immLMUVX(*args):
-    logNotImplementedMethod('immLMUVX', locals())
+def immVertex3(vertex):
+    _imm.feedList(this.context, _imm.POSITION, vertex, 3)
 
 def immNormal3(normal):
-    logNotImplementedMethod('immNormal3', locals())
+    _imm.feedList(this.context, _imm.NORMAL, normal, 3)
 
-def immNormal3f(*args):
-    logNotImplementedMethod('immNormal3f', locals())
+def immTangent4(tangent):
+    _imm.feedList(this.context, _imm.TANGENT, tangent, 4)
 
-def immNormal3hf(*args):
-    logNotImplementedMethod('immNormal3hf', locals())
+def immUV2(uv, slot=0):
+    _imm.feedList(this.context, _imm.UV, uv, 2, max(0, slot))
 
-def immNormal3s(*args):
-    logNotImplementedMethod('immNormal3s', locals())
+def immLMUV2(lmuv):
+    _imm.feedList(this.context, _imm.UV, lmuv, 2, 1)
 
-def immNormal3us(*args):
-    logNotImplementedMethod('immNormal3us', locals())
+def immColor3(color):
+    _imm.feedList(this.context, _imm.COLOR, color, 3)
 
-def immNormalX(*args):
-    logNotImplementedMethod('immNormalX', locals())
+def immColor4(color):
+    _imm.feedList(this.context, _imm.COLOR, color, 4)
 
-def immTangent4(*args):
-    logNotImplementedMethod('immTangent4', locals())
+def immBoneIndex(boneIndex):
+    _imm.feedList(this.context, _imm.BONEINDEX, boneIndex, None)
 
-def immTangent4f(*args):
-    logNotImplementedMethod('immTangent4f', locals())
+def immBoneWeight(boneWeight):
+    _imm.feedList(this.context, _imm.BONEWEIGHT, boneWeight, None)
 
-def immTangent4hf(*args):
-    logNotImplementedMethod('immTangent4hf', locals())
+def _typedFeed(attr, type, count):
+    def feed(data, offset=0):
+        _imm.feedData(this.context, attr, data, type, count, offset)
+    return feed
 
-def immTangent4s(*args):
-    logNotImplementedMethod('immTangent4s', locals())
+def _uvFeed(type):
+    def feed(data, offset=0, slot=0):
+        _imm.feedData(this.context, _imm.UV, data, type, 2, offset, max(0, slot))
+    return feed
 
-def immTangent4us(*args):
-    logNotImplementedMethod('immTangent4us', locals())
+def _countedFeed(attr, type):
+    def feed(data, count, offset=0):
+        _imm.feedData(this.context, attr, data, type, count, offset)
+    return feed
 
-def immTangentX(*args):
-    logNotImplementedMethod('immTangentX', locals())
+def _anyFeed(attr, slot=0):
+    def feed(data, type, count, offset=0):
+        _imm.feedData(this.context, attr, data, type, count, offset, slot)
+    return feed
+
+_F, _HF, _S, _US = noesis.RPGEODATA_FLOAT, noesis.RPGEODATA_HALFFLOAT, noesis.RPGEODATA_SHORT, noesis.RPGEODATA_USHORT
+immVertex3f, immVertex3hf, immVertex3s, immVertex3us = (_typedFeed(_imm.POSITION, t, 3) for t in (_F, _HF, _S, _US))
+immNormal3f, immNormal3hf, immNormal3s, immNormal3us = (_typedFeed(_imm.NORMAL, t, 3) for t in (_F, _HF, _S, _US))
+immTangent4f, immTangent4hf, immTangent4s, immTangent4us = (_typedFeed(_imm.TANGENT, t, 4) for t in (_F, _HF, _S, _US))
+immColor3f, immColor3hf, immColor3s, immColor3us = (_typedFeed(_imm.COLOR, t, 3) for t in (_F, _HF, _S, _US))
+immColor4f, immColor4hf, immColor4s, immColor4us = (_typedFeed(_imm.COLOR, t, 4) for t in (_F, _HF, _S, _US))
+immUV2f, immUV2hf, immUV2s, immUV2us = (_uvFeed(t) for t in (_F, _HF, _S, _US))
+immLMUV2f, immLMUV2hf, immLMUV2s, immLMUV2us = (
+    lambda data, offset=0, _t=t: _imm.feedData(this.context, _imm.UV, data, _t, 2, offset, 1) for t in (_F, _HF, _S, _US))
+immBoneIndexb, immBoneIndexi, immBoneIndexs, immBoneIndexub, immBoneIndexui, immBoneIndexus = (
+    _countedFeed(_imm.BONEINDEX, t) for t in (noesis.RPGEODATA_BYTE, noesis.RPGEODATA_INT, _S, noesis.RPGEODATA_UBYTE,
+                                             noesis.RPGEODATA_UINT, _US))
+immBoneWeightf, immBoneWeighthf, immBoneWeightub, immBoneWeightus = (
+    _countedFeed(_imm.BONEWEIGHT, t) for t in (_F, _HF, noesis.RPGEODATA_UBYTE, _US))
+immVertexX = _anyFeed(_imm.POSITION)
+immNormalX = _anyFeed(_imm.NORMAL)
+immTangentX = _anyFeed(_imm.TANGENT)
+immUVX = _anyFeed(_imm.UV, 0)
+immLMUVX = _anyFeed(_imm.UV, 1)
+immColorX = _anyFeed(_imm.COLOR)
+immBoneIndexX = _anyFeed(_imm.BONEINDEX)
+immBoneWeightX = _anyFeed(_imm.BONEWEIGHT)
 
 def immUserData(*args):
     logNotImplementedMethod('immUserData', locals())
-
-def immUV2(uv):
-    logNotImplementedMethod('immUV2', locals())
-
-def immUV2f(*args):
-    logNotImplementedMethod('immUV2f', locals())
-
-def immUV2hf(*args):
-    logNotImplementedMethod('immUV2hf', locals())
-
-def immUV2s(*args):
-    logNotImplementedMethod('immUV2s', locals())
-
-def immUV2us(*args):
-    logNotImplementedMethod('immUV2us', locals())
-
-def immUVX(*args):
-    logNotImplementedMethod('immUVX', locals())
-
-def immVertex3(vertex):
-    logNotImplementedMethod('immVertex3', locals())
-
-def immVertex3f(positions, offset = 0):
-    logNotImplementedMethod('immVertex3f', locals())
-
-def immVertex3hf(*args):
-    logNotImplementedMethod('immVertex3hf', locals())
-
-def immVertex3s(*args):
-    logNotImplementedMethod('immVertex3s', locals())
-
-def immVertex3us(*args):
-    logNotImplementedMethod('immVertex3us', locals())
-
-def immVertexX(*args):
-    logNotImplementedMethod('immVertexX', locals())
 
 def immVertMorphIndex(*args):
     logNotImplementedMethod('immVertMorphIndex', locals())

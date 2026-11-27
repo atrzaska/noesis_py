@@ -79,23 +79,32 @@ class Context:
         self.uvScaleBias = None  # stored on the meshes, not applied yet
         self.transform = None  # (3x3 rotation/scale, translation) numpy arrays
         self.transformed = {}  # (buffer id, kind) -> transformed copy, for the current transform
+        self.imm = None  # immediate-mode state (rapi/rpgimm.py)
         self.clearBuffers()
 
     def commit(self, faceBuffer, type, numIdx, shape, usePlotMap):
-        installHook()
-        mesh = inc_noesis.NoeMesh([], [])
-        for name in LAZY:
-            mesh.__dict__.pop(name, None)
-        mesh.__dict__[ARRAYS] = {
-            "indices": faceBuffer,
-            "positions": self.transformedBuffer(self.vertexBuffer, "points"),
-            "normals": self.transformedBuffer(self.normalBuffer, "normals"),
+        self.commitArrays({
+            "positions": self.vertexBuffer,
+            "normals": self.normalBuffer,
             "uvs": self.uvBuffer,
             "lmUVs": self.uv2Buffer,
             "weights": self.boneWeightBuffer,
             "colors": self.colorBuffer,  # raw values, like positions/normals (setColors wants NoeVec4)
             "boneIndexBuffer": self.boneIndexBuffer,
-        }
+        }, faceBuffer, type, numIdx, shape, usePlotMap)
+
+    def commitArrays(self, buffers, faceBuffer, type, numIdx, shape, usePlotMap):
+        """Commit vertex arrays (rpgCommitTriangles' bound buffers, or immediate mode's) with an
+        index buffer as one mesh with the context's state."""
+        installHook()
+        mesh = inc_noesis.NoeMesh([], [])
+        for name in LAZY:
+            mesh.__dict__.pop(name, None)
+        arrays = dict((name, buffers.get(name, [])) for name in LAZY if name != "indices")
+        arrays["indices"] = faceBuffer
+        arrays["positions"] = self.transformedBuffer(arrays["positions"], "points")
+        arrays["normals"] = self.transformedBuffer(arrays["normals"], "normals")
+        mesh.__dict__[ARRAYS] = arrays
         mesh.setName(self.name)
         mesh.setMaterial(self.material)
         mesh.setLightmap(self.lightMap)
