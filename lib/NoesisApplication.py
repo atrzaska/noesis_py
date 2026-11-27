@@ -5,7 +5,8 @@ import sys
 from os.path import dirname, basename, isfile
 from noesis import plugins
 from importlib import import_module
-from NoesisViewer import NoesisViewer
+from NoesisViewer import NoesisViewer, PreviewFile
+import NoesisPreviewOptions
 
 # Your own/third-party plugins (gitignored folder) first, so they win over
 # bundled plugins claiming the same files, then the bundled ones. Like Noesis'
@@ -14,8 +15,10 @@ from NoesisViewer import NoesisViewer
 PLUGIN_DIRS = ["noesis_plugins", "plugins"]
 
 
-USAGE = """Usage: noesis [--screenshot OUT.png] <file1> <file2> ...
-  --screenshot OUT.png  render one frame, save it and quit"""
+USAGE = """Usage: noesis [options] <file1> <file2> ...
+  --screenshot OUT.png  render one frame, save it and quit
+  --background R,G,B    background colour (0..1 each; default black)
+  --exposure X          brightness multiplier (default 1)"""
 
 
 def parseArgs(args):
@@ -24,8 +27,13 @@ def parseArgs(args):
     i = 0
     while i < len(args):
         arg = args[i]
-        if arg == "--screenshot" and i + 1 < len(args):
-            options["screenshot"] = args[i + 1]
+        if arg in ("--screenshot", "--background", "--exposure") and i + 1 < len(args):
+            value = args[i + 1]
+            if arg == "--background":
+                value = tuple(float(c) for c in value.split(","))[:3]
+            elif arg == "--exposure":
+                value = float(value)
+            options[arg[2:]] = value
             i += 2
             continue
         files.append(arg)
@@ -36,6 +44,7 @@ def parseArgs(args):
 class NoesisApplication:
     def __init__(self):
         self.models = []
+        self.files = []  # PreviewFile per loaded file
 
     def run(self):
         for plugin in self.plugins():
@@ -49,7 +58,7 @@ class NoesisApplication:
         for file in files:
             self.loadFile(file)
 
-        NoesisViewer(self.models, **options).call()
+        NoesisViewer(self.files, **options).call()
 
     # private
 
@@ -71,7 +80,16 @@ class NoesisApplication:
             # Like Noesis, the first handler whose type check accepts the data wins.
             if handler.checkType is None or handler.checkType(data):
                 print("Loading %s with '%s'" % (file, handler.name))
-                handler.loadModel(data, self.models)
+                # each file is its own preview load: the engine clears the per-load preview
+                # options before the plugin runs and consumes the one-shots after it
+                NoesisPreviewOptions.resetForPreview(rapi.previewOptions)
+                models = []
+                try:
+                    handler.loadModel(data, models)
+                finally:
+                    options = NoesisPreviewOptions.PreviewOptions.afterLoad(rapi.previewOptions)
+                self.models.extend(models)
+                self.files.append(PreviewFile(file, models, options))
                 return
 
         print("No plugin accepted " + file)
