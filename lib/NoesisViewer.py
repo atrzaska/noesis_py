@@ -81,6 +81,20 @@ def keyName(event):
     return key
 
 
+def cocoaWindow(window):
+    """The NSWindow of a glfw window (through rubicon-objc, which wgpu uses on macOS), allowed
+    to go fullscreen; None when it can't be had."""
+    try:
+        import glfw
+        from rubicon.objc import ObjCInstance
+        ns = ObjCInstance(glfw.get_cocoa_window(window))
+        # NSWindowCollectionBehaviorFullScreenPrimary
+        ns.collectionBehavior = ns.collectionBehavior | (1 << 7)
+        return ns
+    except Exception:
+        return None
+
+
 class NoesisViewer:
     def __init__(self, files, screenshot=None, background=None, exposure=None, shadows=False):
         if files and not isinstance(files[0], PreviewFile):
@@ -387,11 +401,19 @@ class NoesisViewer:
             self.pixelRatio = float(e.get("pixel_ratio", 1.0)) or 1.0
 
     def toggleFullscreen(self):
-        """F: the window fills the screen (F or Esc goes back), as openoesis-gui's."""
+        """F: the window fills the screen (F or Esc goes back), as openoesis-gui's. On macOS it
+        is the system's fullscreen (its own Space, the menu bar hidden, as the green button and
+        egui do); elsewhere glfw's monitor fullscreen."""
         window = getattr(self.canvas, "_window", None) if self.canvas is not None else None
         if window is None:
             return
         import glfw
+        if sys.platform == "darwin":
+            nsWindow = cocoaWindow(window)
+            if nsWindow is not None:
+                nsWindow.toggleFullScreen_(None)
+                self.fullscreen = not self.fullscreen
+                return
         if not self.fullscreen:
             self.windowedRect = glfw.get_window_pos(window) + glfw.get_window_size(window)
             monitor = glfw.get_primary_monitor()
