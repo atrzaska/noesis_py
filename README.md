@@ -60,13 +60,17 @@ Differences from Noesis:
 
 ## Controls
 
+The **?** in the preview's top-right corner lists them while the mouse is over it (as in
+openoesis-gui, whose keys these follow where both have the feature).
+
 | Input | Action |
 | --- | --- |
 | left mouse drag | rotate |
 | right / middle mouse drag | pan |
 | wheel | zoom |
 | space | play / pause |
-| left / right | step a frame (shift: 10) |
+| left / right | seek 5 s back / forward |
+| , / . | pause, step one frame back / forward |
 | up / down, n / p | next / previous animation |
 | r | bind pose |
 | l | lighting |
@@ -80,7 +84,7 @@ Differences from Noesis:
 | m | draw all models |
 | b | background colour |
 | [ / ] / \\ | exposure down / up / reset |
-| F12 | screenshot (`noesis-py-<time>.png` in the working directory) |
+| F12, Cmd/Ctrl+Shift+S | screenshot (`noesis-py-<time>.png` in the working directory, without the help icon) |
 | esc | quit |
 
 # Work In Progress

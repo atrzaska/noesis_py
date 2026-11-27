@@ -8,6 +8,7 @@ from OpenGL.GL import *
 import noesis
 from NoesisLoader import NoesisLoader
 from NoesisCamera import OrbitCamera, boundingSphere
+from NoesisHelp import HelpIcon, helpText
 from NoesisPreviewOptions import PreviewFile  # noqa: F401 (the viewer's file type)
 
 SCALE = int(os.getenv('SCALE', '1'))
@@ -17,15 +18,7 @@ HEIGHT = 720 * SCALE
 #: B cycles the background through these (black is the default, as in Noesis)
 BACKGROUNDS = [(0.0, 0.0, 0.0), (0.2, 0.2, 0.2), (0.5, 0.5, 0.5), (1.0, 1.0, 1.0), (0.25, 0.5, 1.0)]
 
-HELP = """Controls:
-  left mouse drag  rotate        right/middle drag  pan       wheel  zoom
-  space            play/pause    left/right         step frame (shift: 10)
-  up/down or n/p   next/previous animation          r      toggle bind pose
-  l  lighting      t  textures   w  wireframe       s      skeleton
-  v  face culling  x  center model                  z      reset camera
-  F2 next model    m  draw all models               b      background colour
-  [ ] exposure down/up           \\ exposure 1      F12    screenshot
-  esc              quit"""
+HELP = helpText()
 
 
 class ViewState:
@@ -105,6 +98,9 @@ class NoesisViewer:
             self.view.exposure = float(exposure)
         self.message = ""
         self.size = (WIDTH, HEIGHT)
+        self.help = HelpIcon(SCALE)
+        self.mouse = None
+        self.pendingScreenshot = False
 
     @property
     def loaders(self):
@@ -232,8 +228,8 @@ class NoesisViewer:
                     loader.update(seconds, f.animated(i))
 
     def takeScreenshot(self):
-        path = time.strftime("noesis-py-%Y%m%d-%H%M%S.png")
-        saveScreenshot(path, *self.size)
+        """Saves the next frame drawn (without the help icon)."""
+        self.pendingScreenshot = True
 
     def cycleModel(self):
         cycled = False
@@ -252,9 +248,13 @@ class NoesisViewer:
         self.flash('%s %s' % (name, 'on' if getattr(self.view, attr) else 'off'))
 
     def keyDown(self, e):
-        shift = pygame.key.get_mods() & KMOD_SHIFT
+        mods = pygame.key.get_mods()
+        shift = mods & KMOD_SHIFT
         toggles = {K_l: ("lighting", "lighting"), K_t: ("textures", "textures"), K_w: ("wireframe", "wireframe"),
                    K_s: ("skeleton", "skeleton"), K_v: ("faceCull", "face culling")}
+        if e.key == K_F12 or (e.key == K_s and shift and mods & (KMOD_META | KMOD_CTRL)):
+            self.takeScreenshot()
+            return
         if e.key == K_ESCAPE:
             sys.exit()
         elif e.key in toggles:
@@ -281,18 +281,16 @@ class NoesisViewer:
         elif e.key == K_BACKSLASH:
             self.view.exposure = 1.0
             self.flash("exposure 1.00")
-        elif e.key == K_F12:
-            self.takeScreenshot()
         for f, i, loader in self.shownLoaders():
             a = loader.animator
             if e.key == K_SPACE:
                 a.playing = not a.playing
-            elif e.key == K_RIGHT:
+            elif e.key in (K_RIGHT, K_LEFT):
+                # seek 5 seconds, as openoesis-gui
+                a.step((1 if e.key == K_RIGHT else -1) * 5.0 * a.fps())
+            elif e.key in (K_PERIOD, K_COMMA):
                 a.playing = False
-                a.step(10 if shift else 1)
-            elif e.key == K_LEFT:
-                a.playing = False
-                a.step(-10 if shift else -1)
+                a.step(1 if e.key == K_PERIOD else -1)
             elif e.key in (K_UP, K_n):
                 a.next(1)
             elif e.key in (K_DOWN, K_p):
@@ -328,6 +326,7 @@ class NoesisViewer:
                 elif e.type == MOUSEWHEEL:
                     self.camera.zoom(e.y)
                 elif e.type == MOUSEMOTION:
+                    self.mouse = e.pos
                     dx, dy = e.rel
                     if rotate:
                         self.camera.rotate(dx, dy)
@@ -342,4 +341,8 @@ class NoesisViewer:
             if self.screenshot:
                 saveScreenshot(self.screenshot, *self.size)
                 return
+            if self.pendingScreenshot:
+                self.pendingScreenshot = False
+                saveScreenshot(time.strftime("noesis-py-%Y%m%d-%H%M%S.png"), *self.size)
+            self.help.draw(self.size, self.mouse)
             pygame.display.flip()
