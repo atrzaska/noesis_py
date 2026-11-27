@@ -1,7 +1,6 @@
 """rpgeo processing passes: rpgFlatNormals and rpgOptimize (rapi/rpgeo.py), and commits without
-index data. The first cases are ported from openoesis' tests/test_rpgeo_state.py and
-test_rpgeo_commit.py; the rest check the engine behaviour openoesis ports (rpgeo_ops.rs:
-noesis.dll 180004d20 with SMNRMPARM flag 1, 18000d6d0) on noesis_py's per-commit meshes."""
+index data: the engine behaviour openoesis ports (rpgeo_ops.rs: noesis.dll 180004d20 with
+SMNRMPARM flag 1, 18000d6d0) beyond openoesis' own cases (test_rpgeo_state.py)."""
 import struct
 
 import numpy as np
@@ -64,7 +63,7 @@ def test_none_index_data_draws_vertices_in_order(rpg):
     rapi.rpgCommitTriangles(None, noesis.RPGEODATA_USHORT, 4, noesis.RPGEO_TRIANGLE_STRIP)
     m = mesh0()
     assert len(m.positions) == 4
-    assert model.meshArrays(m)["triangles"].tolist() == [0, 1, 2, 2, 1, 3]
+    assert model.meshArrays(m)["triangles"].tolist() == [0, 1, 2, 3, 2, 1]
 
 
 def test_none_index_data_ignores_the_index_type(rpg):
@@ -110,26 +109,24 @@ def test_flat_normals_shared_corners_keep_the_last_triangle(rpg):
 
 
 def test_flat_normals_per_commit(rpg):
-    # each commit has its own vertices, even from the same bound buffer
+    # each commit adds its own vertices to the pool, even from the same bound buffer
     rapi.rpgBindPositionBuffer(floats(0, 0, 0, 1, 0, 0, 0, 1, 0, 0, 0, 1), noesis.RPGEODATA_FLOAT, 12)
     commit([0, 1, 2])
     commit([0, 2, 3])
     rapi.rpgFlatNormals()
-    a, b = meshes()
-    assert vecs(a.normals)[0] == (0, 0, 1)
-    assert vecs(b.normals)[0] == (1, 0, 0)
-    # vertices the commit does not use keep 0 (or their bound normal)
-    assert vecs(a.normals)[3] == (0, 0, 0)
+    (m,) = meshes()  # same name and material: one mesh
+    assert vecs(m.normals) == [(0, 0, 1)] * 3 + [(1, 0, 0)] * 3
 
 
-def test_flat_normals_replace_bound_normals_of_used_vertices(rpg):
+def test_flat_normals_replace_bound_normals(rpg):
     bindQuad()
     rapi.rpgBindNormalBuffer(floats(*[1, 0, 0] * 4), noesis.RPGEODATA_FLOAT, 12)
     commit([0, 1, 2])
     m = mesh0()
-    assert vecs(m.normals)[0] == (1, 0, 0)  # read (and cached) before the pass
     rapi.rpgFlatNormals()
-    assert vecs(m.normals) == [(0, 0, 1)] * 3 + [(1, 0, 0)]
+    # a constructed model keeps what it was built with
+    assert vecs(m.normals) == [(1, 0, 0)] * 3
+    assert vecs(mesh0().normals) == [(0, 0, 1)] * 3
 
 
 def test_flat_normals_of_strips(rpg):
@@ -149,7 +146,6 @@ def test_optimize_welds_duplicates(rpg):
     m = mesh0()
     assert len(m.positions) == 4
     assert positionsOfTris(m) == [((0, 0, 0), (1, 0, 0), (0, 1, 0)), ((0, 1, 0), (1, 0, 0), (1, 1, 0))]
-    assert (m.shape, m.type) == (noesis.RPGEO_TRIANGLE, noesis.RPGEODATA_UINT)
 
 
 def test_optimize_sorts_by_material(rpg):
@@ -196,7 +192,7 @@ def test_optimize_welds_only_vertices_equal_in_every_attribute(rpg):
     m = mesh0()
     # vertex 1 merges (same uv); vertex 2 has another uv in the second commit
     assert len(m.positions) == 5
-    assert vecs(m.uvs) == [(0, 0), (1, 0), (0, 1), (0, 0.5), (1, 1)]
+    assert vecs(m.uvs) == [(0, 0, 0), (1, 0, 0), (0, 1, 0), (0, 0.5, 0), (1, 1, 0)]
     assert tris(m) == [(0, 1, 2), (3, 1, 4)]
 
 
@@ -241,12 +237,11 @@ def test_optimize_keeps_attributes_and_bone_maps(rpg):
     rapi.rpgSetBoneMap([7, 8])
     commit([0, 1, 2])
     rapi.rpgOptimize()
-    a, b = meshes()
-    # local bone indices: meshes with other bone maps are not merged
-    assert (a.boneMap, b.boneMap) == ([5, 6], [7, 8])
-    assert model.meshArrays(a)["boneIndices"].tolist() == [[5], [6], [6]]
-    assert model.meshArrays(b)["boneIndices"].tolist() == [[7], [8], [8]]
-    assert vecs(a.colors) == [(1, 0, 0, 1)] * 3
+    (m,) = meshes()
+    # the bone maps were applied at commit: vertices with other bones are not merged
+    assert m.boneMap == []
+    assert model.meshArrays(m)["boneIndices"].tolist() == [[5], [6], [6], [7], [8], [8]]
+    assert vecs(m.colors) == [(1, 0, 0, 1)] * 6
 
 
 def test_optimize_index_limit():
@@ -259,11 +254,9 @@ def test_optimize_index_limit():
     idx = np.concatenate([np.arange(60000), [0, 60000, 60001]]).astype("<u4")
     rapi.rpgCommitTriangles(idx.tobytes(), noesis.RPGEODATA_UINT, len(idx), noesis.RPGEO_TRIANGLE, 1)
     rapi.rpgOptimize()
-    from rapi.Context import meshArray
-    m = mesh0()
-    p = meshArray(m, "positions")
-    t = meshArray(m, "indices").reshape(-1, 3)
-    assert len(p) == 60005  # 60000 and 60001 stay in the pool, unused
+    (piece,) = rapi.this.context.pieces
+    p, t = piece.positions, piece.triangles
+    assert rapi.rpgGetVertexCount() == len(p) == 60005  # 60000 and 60001 stay in the pool, unused
     assert t[-1].tolist() == [60002, 60003, 60004]
     np.testing.assert_array_equal(p[[60002, 60003, 60004]], pos.reshape(-1, 3)[[0, 60000, 60001]])
 

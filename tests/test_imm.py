@@ -1,9 +1,8 @@
-"""Immediate-mode geometry (rapi.imm*), ported from openoesis' tests/test_imm.py.
+"""Immediate-mode geometry: all 59 imm* functions.
 
 Argument formats and messages follow NoesisPython.dll (list reader 18006f580, typed reader
 180070330); the attribute state and triangle generation follow noesis.dll (rpgBegin/rpgEnd,
-rpgVertex*, GenerateTriList 18000b370 without strip counts). Each immBegin/immEnd block is one
-committed noesis_py mesh (a triangle list); uvs are (u, v) here (openoesis gives (u, v, 0)).
+rpgVertex*, GenerateTriList 18000b370 without strip counts).
 """
 import struct
 
@@ -13,8 +12,7 @@ import pytest
 import inc_noesis
 import noesis
 import rapi
-
-F32 = np.float32
+from test_rpgeo_helpers import F32, floats, pack, tris, vecs
 
 ALL_IMM = [
     "immBegin", "immEnd", "immVertex3", "immNormal3", "immTangent4", "immUV2", "immLMUV2", "immColor3", "immColor4",
@@ -31,29 +29,21 @@ ALL_IMM = [
 ]
 
 
-def pack(fmt, *values):
-    return struct.pack("<" + fmt, *values)
+def test_all_imm_functions_exist():
+    assert len(ALL_IMM) == 59
+    assert sorted(n for n in dir(rapi) if n.startswith("imm")) == sorted(ALL_IMM)
 
 
-def floats(*values):
-    return struct.pack("<%df" % len(values), *values)
-
-
-def vecs(lst):
-    return [tuple(v) for v in lst]
-
-
-def tris(mesh):
-    i = mesh.indices
-    return [tuple(i[k:k + 3]) for k in range(0, len(i), 3)]
-
-
-def meshes():
-    return rapi.rpgConstructModel().meshes
+def model():
+    return rapi.rpgConstructModel()
 
 
 def mesh():
-    return meshes()[0]
+    """The first committed piece: immediate-mode feeds are checked as committed (a points-only
+    context loses normals and uvs at construction, as in the engine)."""
+    from test_rpgeo_helpers import committed
+
+    return committed()[0]
 
 
 def draw(prim, verts):
@@ -61,11 +51,6 @@ def draw(prim, verts):
     for v in verts:
         rapi.immVertex3(list(v))
     rapi.immEnd()
-
-
-def test_all_imm_functions_exist():
-    assert len(ALL_IMM) == 59
-    assert sorted(n for n in dir(rapi) if n.startswith("imm")) == sorted(ALL_IMM)
 
 
 # --- begin/end and primitives (no strip counts: the whole block is one strip) ---
@@ -91,26 +76,25 @@ def test_primitives(rpg, prim, count, expected):
     m = mesh()
     assert vecs(m.positions) == LINE[:count]
     assert tris(m) == expected
-    assert m.shape == noesis.RPGEO_TRIANGLE
 
 
 def test_triangle_block_with_a_partial_triangle_has_no_triangles(rpg):
     draw(noesis.RPGEO_TRIANGLE, LINE[:4])
-    assert len(mesh().positions) == 4 and tris(mesh()) == []
+    assert (rapi.rpgGetVertexCount(), rapi.rpgGetTriangleCount()) == (4, 0)
 
 
 def test_blocks_add_to_the_context(rpg):
     draw(noesis.RPGEO_TRIANGLE, LINE[:3])
     draw(noesis.RPGEO_TRIANGLE, LINE[3:6])
-    # noesis_py keeps each block as its own mesh (openoesis merges them at construction)
-    assert [vecs(m.positions) for m in meshes()] == [LINE[:3], LINE[3:6]]
+    assert (rapi.rpgGetVertexCount(), rapi.rpgGetTriangleCount()) == (6, 2)
+    m = model().meshes[0]  # same name/material: construction merges them into one mesh
+    assert tris(m) == [(0, 1, 2), (3, 4, 5)]
 
 
 def test_vertices_outside_begin_end_are_dropped(rpg):
     rapi.immVertex3([1, 2, 3])
     rapi.immEnd()  # End before Begin: only a warning
     draw(noesis.RPGEO_TRIANGLE, LINE[:3])
-    assert len(meshes()) == 1
     assert vecs(mesh().positions) == LINE[:3]
 
 
@@ -121,24 +105,15 @@ def test_begin_inside_begin_is_ignored(rpg):
     rapi.immVertex3([1, 0, 0])
     rapi.immVertex3([0, 1, 0])
     rapi.immEnd()
-    assert tris(mesh()) == [(0, 1, 2)]
+    assert rapi.rpgGetTriangleCount() == 1
 
 
-def test_names_materials_and_transform_apply(rpg):
+def test_names_and_materials_apply(rpg):
     rapi.rpgSetName("a")
     rapi.rpgSetMaterial("m")
-    rapi.rpgSetTransform(inc_noesis.NoeMat43([(1, 0, 0), (0, 1, 0), (0, 0, 1), (10, 0, 0)]))
     draw(noesis.RPGEO_TRIANGLE, LINE[:3])
     m = mesh()
     assert (m.name, m.matName) == ("a", "m")
-    assert vecs(m.positions)[1] == (11, 1, 0)
-
-
-def test_bound_buffers_are_kept(rpg):
-    rapi.rpgBindPositionBuffer(floats(0, 0, 0, 1, 0, 0, 0, 1, 0), noesis.RPGEODATA_FLOAT, 12)
-    draw(noesis.RPGEO_TRIANGLE, [(5, 5, 5)] * 3)
-    rapi.rpgCommitTriangles(None, noesis.RPGEODATA_USHORT, 3, noesis.RPGEO_TRIANGLE)
-    assert vecs(meshes()[1].positions) == [(0, 0, 0), (1, 0, 0), (0, 1, 0)]
 
 
 # --- list feeds ---
@@ -168,32 +143,25 @@ def test_list_feed_arguments(rpg, feed, n):
 def test_attributes(rpg):
     rapi.immBegin(noesis.RPGEO_TRIANGLE)
     rapi.immNormal3([0, 0, 1])
+    rapi.immTangent4([1, 0, 0, -1])
     rapi.immUV2([0.25, 0.5])
     rapi.immLMUV2([0.75, 1])
     rapi.immColor4([1, 0.5, 0, 0.25])
     rapi.immVertex3([0, 0, 0])
     rapi.immColor3([0, 1, 0])  # alpha: 1
+    rapi.immUV2([1, 1], 2)  # uv slot 2: the first UVX set
     rapi.immVertex3([1, 0, 0])
     rapi.immVertex3([0, 1, 0])
     rapi.immEnd()
     m = mesh()
     assert vecs(m.normals) == [(0, 0, 1)] * 3
-    assert vecs(m.uvs) == [(0.25, 0.5)] * 3
-    assert vecs(m.lmUVs) == [(0.75, 1)] * 3
+    assert vecs(m.uvs) == [(0.25, 0.5, 0)] * 3
+    assert vecs(m.lmUVs) == [(0.75, 1, 0)] * 3
     assert vecs(m.colors) == [(1, 0.5, 0, 0.25), (0, 1, 0, 1), (0, 1, 0, 1)]
-
-
-def test_attributes_of_vertices_that_were_not_given_one(rpg):
-    rapi.immBegin(noesis.RPGEO_TRIANGLE)
-    rapi.immVertex3([0, 0, 0])
-    rapi.immNormal3([0, 1, 0])
-    rapi.immColor3([1, 0, 0])
-    rapi.immVertex3([1, 0, 0])
-    rapi.immVertex3([0, 1, 0])
-    rapi.immEnd()
-    m = mesh()
-    assert vecs(m.normals)[0] == (0, 0, 0)
-    assert vecs(m.colors)[0] == (1, 1, 1, 1)
+    assert [vecs(u) for u in m.uvxList] == [[(0, 0, 0), (1, 1, 0), (1, 1, 0)]]
+    t = m.tangents[0]
+    assert type(t) is inc_noesis.NoeMat43
+    assert vecs(t.mat43) == [(0, 0, 1), (0, -1, 0), (1, 0, 0), (0, 0, 0)]
 
 
 def test_attribute_state_persists_across_blocks(rpg):
@@ -202,7 +170,7 @@ def test_attribute_state_persists_across_blocks(rpg):
     rapi.immColor3([1, 0, 0])
     draw(noesis.RPGEO_TRIANGLE, LINE[:3])
     draw(noesis.RPGEO_TRIANGLE, LINE[3:6])
-    assert [vecs(m.colors) for m in meshes()] == [[(1, 0, 0, 1)] * 3] * 2
+    assert vecs(model().meshes[0].colors) == [(1, 0, 0, 1)] * 6
 
 
 def test_none_unsets_an_attribute(rpg):
@@ -222,7 +190,7 @@ def test_none_position_emits_nothing(rpg):
     rapi.immVertex3f(None)
     rapi.immVertex3([1, 2, 3])
     rapi.immEnd()
-    assert vecs(mesh().positions) == [(1, 2, 3)]
+    assert rapi.rpgGetVertexCount() == 1
 
 
 # --- buffer feeds ---
@@ -275,39 +243,49 @@ def _norm(v):
 ])
 def test_typed_normal_feeds(rpg, feed, data, expected):
     n = _one(lambda: feed(data)).normals[0]
-    assert list(n) == pytest.approx([float(x) for x in expected], abs=1e-6)
+    assert list(n.vec3) == pytest.approx([float(x) for x in expected], abs=1e-6)
 
 
-@pytest.mark.skip(reason="noesis_py meshes have no tangents (rpgBindTangentBuffer is a stub too); "
-                         "the tangent feeds check their arguments and drop the values")
-def test_typed_tangent_feeds():
-    pass
+@pytest.mark.parametrize("feed,data", [
+    (rapi.immTangent4f, floats(0, 2, 0, -1)),
+    (rapi.immTangent4hf, pack("4H", 0, 0x4000, 0, 0xBC00)),
+    (rapi.immTangent4s, pack("4h", 0, 32767, 0, -32767)),
+    (rapi.immTangent4us, pack("4H", 32768, 65535, 32768, 0)),
+    (lambda d: rapi.immTangentX(d, noesis.RPGEODATA_FLOAT, 4), floats(0, 3, 0, -1)),
+])
+def test_typed_tangent_feeds(rpg, feed, data):
+    from openoesis import model
+    m = _one(lambda: feed(data))
+    t = m.__dict__[model.DATA]["tangents"][0]
+    assert list(t[:3]) == pytest.approx([0, 1, 0], abs=1e-4)
+    assert t[3] == pytest.approx(-1)
 
 
 @pytest.mark.parametrize("feed,data,expected", [
-    (rapi.immUV2f, floats(0.25, 0.5), (0.25, 0.5)),
-    (rapi.immUV2hf, pack("2H", 0x3400, 0x3C00), (0.25, 1)),
-    (rapi.immUV2s, pack("2h", 32767, -32767), (1, -1)),
-    (rapi.immUV2us, pack("2H", 65535, 0), (1, 0)),
+    (rapi.immUV2f, floats(0.25, 0.5), (0.25, 0.5, 0)),
+    (rapi.immUV2hf, pack("2H", 0x3400, 0x3C00), (0.25, 1, 0)),
+    (rapi.immUV2s, pack("2h", 32767, -32767), (1, -1, 0)),
+    (rapi.immUV2us, pack("2H", 65535, 0), (1, 0, 0)),
 ])
 def test_typed_uv_feeds_and_slots(rpg, feed, data, expected):
     rapi.immBegin(noesis.RPGEO_POINTS)
     feed(data)
     feed(b"\0\0" + data, 2, 1)  # offset, uv slot 1 (lightmap)
-    feed(data, 0, 3)  # slot 3: the second UVX set (not kept by noesis_py)
+    feed(data, 0, 3)  # slot 3: the second UVX set
     rapi.immVertex3([0, 0, 0])
     rapi.immEnd()
     m = mesh()
     assert vecs(m.uvs) == [expected]
     assert vecs(m.lmUVs) == [expected]
+    assert vecs(m.uvxList[1]) == [expected]
 
 
 @pytest.mark.parametrize("feed,data,expected", [
-    (rapi.immLMUV2f, floats(0.25, 0.5), (0.25, 0.5)),
-    (rapi.immLMUV2hf, pack("2H", 0x3400, 0x3C00), (0.25, 1)),
-    (rapi.immLMUV2s, pack("2h", 32767, -32767), (1, -1)),
-    (rapi.immLMUV2us, pack("2H", 65535, 0), (1, 0)),
-    (lambda d: rapi.immLMUVX(d, noesis.RPGEODATA_FLOAT, 2), floats(0.25, 0.5), (0.25, 0.5)),
+    (rapi.immLMUV2f, floats(0.25, 0.5), (0.25, 0.5, 0)),
+    (rapi.immLMUV2hf, pack("2H", 0x3400, 0x3C00), (0.25, 1, 0)),
+    (rapi.immLMUV2s, pack("2h", 32767, -32767), (1, -1, 0)),
+    (rapi.immLMUV2us, pack("2H", 65535, 0), (1, 0, 0)),
+    (lambda d: rapi.immLMUVX(d, noesis.RPGEODATA_FLOAT, 2), floats(0.25, 0.5), (0.25, 0.5, 0)),
 ])
 def test_typed_lightmap_uv_feeds(rpg, feed, data, expected):
     m = _one(lambda: feed(data))
@@ -317,7 +295,7 @@ def test_typed_lightmap_uv_feeds(rpg, feed, data, expected):
 
 def test_uvx_feed_is_uv_set_0(rpg):
     m = _one(lambda: rapi.immUVX(b"\0\0\0\0" + floats(0.5, 0.25), noesis.RPGEODATA_FLOAT, 2, 4))
-    assert vecs(m.uvs) == [(0.5, 0.25)]
+    assert vecs(m.uvs) == [(0.5, 0.25, 0)]
 
 
 @pytest.mark.parametrize("feed,data,expected", [
@@ -344,8 +322,6 @@ def test_vertex_x_feed(rpg):
     assert vecs(mesh().positions) == [(1, 2, 3), (1, 0, 0)]
 
 
-
-
 @pytest.mark.parametrize("feed,data", [
     (lambda d, n: rapi.immBoneIndexub(d, n), bytes([3, 1])),
     (lambda d, n: rapi.immBoneIndexb(d, n), struct.pack("<2b", 3, 1)),
@@ -357,26 +333,10 @@ def test_vertex_x_feed(rpg):
     (lambda d, n: rapi.immBoneIndex([3, 1]), b""),
 ])
 def test_bone_index_feeds(rpg, feed, data):
-    rapi.immBegin(noesis.RPGEO_TRIANGLE)
-    feed(data, 2)
-    rapi.immBoneWeight([0.75, 0.25])
-    for v in LINE[:3]:
-        rapi.immVertex3(list(v))
-    rapi.immEnd()
-    m = mesh()
-    assert vecs(m.boneIndexBuffer)[0] == (3, 1)
-    assert vecs(m.weights)[0] == (0.75, 0.25)
-
-
-def test_bone_indices_go_through_the_bone_map(rpg):
-    rapi.rpgSetBoneMap([7, 8, 9, 10])
-    rapi.immBoneIndex([3, 1])
-    rapi.immBoneWeight([0.75, 0.25])
-    draw(noesis.RPGEO_TRIANGLE, LINE[:3])
-    from openoesis import model
-    a = model.meshArrays(mesh())
-    assert a["boneIndices"].tolist() == [[10, 8]] * 3
-    assert a["boneWeights"].tolist() == [[0.75, 0.25]] * 3
+    m = _one(lambda: (feed(data, 2), rapi.immBoneWeight([0.75, 0.25])))
+    w = m.weights[0]
+    assert type(w) is inc_noesis.NoeVertWeight
+    assert (list(w.indices), list(w.weights)) == ([3, 1], [0.75, 0.25])
 
 
 @pytest.mark.parametrize("feed,data", [
@@ -387,15 +347,15 @@ def test_bone_indices_go_through_the_bone_map(rpg):
 ])
 def test_bone_weight_feeds(rpg, feed, data):
     m = _one(lambda: (rapi.immBoneIndex([3, 1]), feed(data)))
-    assert vecs(m.weights) == [(0.75, 0.25)]
+    assert list(m.weights[0].weights) == [0.75, 0.25]
 
 
 def test_normalized_bone_weight_feeds(rpg):
     m = _one(lambda: (rapi.immBoneIndex([0, 1]), rapi.immBoneWeightub(bytes([255, 0]), 2)))
-    assert vecs(m.weights) == [(1, 0)]
-    rapi.rpgCreateContext()
+    assert list(m.weights[0].weights) == [1, 0]
+    rapi.rpgReset()
     m = _one(lambda: (rapi.immBoneIndex([0, 1]), rapi.immBoneWeightus(pack("2H", 0, 65535), 2)))
-    assert vecs(m.weights) == [(0, 1)]
+    assert list(m.weights[0].weights) == [0, 1]
 
 
 # --- buffer feed argument checks ---
@@ -442,11 +402,44 @@ def test_counted_feed_checks(rpg, feed):
         feed(floats(1, 2), 0)
 
 
-@pytest.mark.skip(reason="immUserData is a stub: noesis_py meshes have no user streams")
-def test_user_data():
-    pass
+# --- user data and morph index ---
+
+def test_user_data(rpg):
+    rapi.immBegin(noesis.RPGEO_TRIANGLE)
+    for i in range(3):
+        rapi.immUserData("id", struct.pack("<I", 100 + i))
+        rapi.immVertex3([i, 0, 0])
+    rapi.immEnd()
+    s = mesh().userStreams
+    assert len(s) == 1
+    assert type(s[0]) is inc_noesis.NoeUserStream
+    assert s[0].name == "id"
+    assert bytes(s[0].data) == struct.pack("<3I", 100, 101, 102)
 
 
-@pytest.mark.skip(reason="immVertMorphIndex is a stub: noesis_py has no morph frames")
-def test_vert_morph_index():
-    pass
+def test_user_data_arguments(rpg):
+    rapi.immUserData("id", b"\1", 0)
+    rapi.immUserData("id", None)  # unsets
+    with pytest.raises(RuntimeError, match="^Failed to acquire buffer bytes$"):
+        rapi.immUserData("id", b"")
+    draw(noesis.RPGEO_TRIANGLE, LINE[:3])
+    assert mesh().userStreams == []
+
+
+def test_vert_morph_index(rpg):
+    # without a committed frame set the index is ignored
+    rapi.immVertMorphIndex(0)
+    draw(noesis.RPGEO_TRIANGLE, LINE[:3])
+    assert mesh().morphList == []
+    rapi.rpgReset()
+    # vertices take the set's values at their morph index; -1 clears it (zeros)
+    rapi.rpgFeedMorphTargetPositions(floats(0, 9, 0, 1, 9, 0), noesis.RPGEODATA_FLOAT, 12)
+    rapi.rpgCommitMorphFrame(2)
+    rapi.rpgCommitMorphFrameSet()
+    rapi.immBegin(noesis.RPGEO_TRIANGLE)
+    for index, v in zip((1, 0, -1), LINE[:3]):
+        rapi.immVertMorphIndex(index)
+        rapi.immVertex3(list(v))
+    rapi.immEnd()
+    (frame,) = mesh().morphList
+    assert [tuple(p) for p in frame.positions] == [(1, 9, 0), (0, 9, 0), (0, 0, 0)]

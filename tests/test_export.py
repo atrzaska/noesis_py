@@ -42,7 +42,7 @@ def stripModel():
 def test_mesh_arrays_of_rpgeo_meshes():
     a = model.meshArrays(stripModel().meshes[0])
     assert a["positions"].tolist() == [[0, 0, 0], [1, 0, 0], [0, 1, 0], [1, 1, 0]]
-    assert a["triangles"].tolist() == [0, 1, 2, 2, 1, 3]
+    assert a["triangles"].tolist() == [0, 1, 2, 3, 2, 1]  # the engine's strip triangles
     assert a["uvs"].tolist() == [[0, 0], [1, 0], [0, 1], [1, 1]]
     # local bone indices through the bone map, weights normalised
     assert a["boneIndices"].tolist() == [[5, 7], [7, 5], [7, 7], [5, 7]]
@@ -52,7 +52,7 @@ def test_mesh_arrays_of_rpgeo_meshes():
 def test_export_mesh_has_official_types():
     mesh = model.exportMesh(stripModel().meshes[0])
     assert type(mesh) is N.NoeMesh and (mesh.name, mesh.matName) == ("strip", "mat")
-    assert list(mesh.indices) == [0, 1, 2, 2, 1, 3]
+    assert list(mesh.indices) == [0, 1, 2, 3, 2, 1]
     assert all(type(p) is N.NoeVec3 for p in mesh.positions) and len(mesh.positions) == 4
     assert all(type(u) is N.NoeVec3 for u in mesh.uvs)
     assert type(mesh.weights[1]) is N.NoeVertWeight and list(mesh.weights[1].indices) == [7, 5]

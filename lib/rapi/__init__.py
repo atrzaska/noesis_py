@@ -17,6 +17,8 @@ from rapi.imageops import (imageDecodeRaw, imageDecodeDXT, imageDecodeRawPal, im
 from rapi.decomp import (decompInflate, getInflatedSize, compressDeflate, decompLZMA, decompLZ4,
     decompLZO, decompPRS, getPRSSize, decompLZNT1, getLZNT1Size, decompLZS01)
 from rapi.Context import Context
+_rpgctx = sys.modules["rapi.Context"]  # (rapi.Context is the class)
+import rapi.rpgbuild as _rpgbuild
 import rapi.rpgimm as _imm
 import rapi.rpgeo
 from rapi.crypto import decryptAES, encryptAES
@@ -52,18 +54,6 @@ this.extensionMethods = {}  # callExtensionMethod: name -> callable
 this.gdata = None  # toolLoadGData/toolSetGData models
 this.gdataSelected = 0
 this.previewOptions = {}
-
-UNPACK_DTYPES = {
-    noesis.RPGEODATA_BYTE: '<i1',
-    noesis.RPGEODATA_FLOAT: '<f4',
-    noesis.RPGEODATA_HALFFLOAT: '<f2',
-    noesis.RPGEODATA_INT: '<i4',
-    noesis.RPGEODATA_SHORT: '<i2',
-    noesis.RPGEODATA_UBYTE: '<u1',
-    noesis.RPGEODATA_UINT: '<u4',
-    noesis.RPGEODATA_USHORT: '<u2',
-    noesis.RPGEODATA_DOUBLE: '<f8',
-}
 
 def createProceduralAnim(bones, animations, numFrames):
     logNotImplementedMethod('createProceduralAnim', locals())
@@ -153,59 +143,405 @@ def imageUntwiddlePS2(*args):
 def imageUntwiddlePSP(*args):
     logNotImplementedMethod('imageUntwiddlePSP', locals())
 
+# --- rpgeo contexts (rapi/Context.py; construction rapi/rpgbuild.py, passes rapi/rpgeo.py) ---
+
+def _ctx():
+    if this.context is None:
+        raise RuntimeError(_rpgctx.NO_CONTEXT)
+    return this.context
+
+
+def rpgCreateContext():
+    context = Context()
+    this.context = context
+    return context
+
+
+def rpgSetActiveContext(ctx):
+    if not isinstance(ctx, Context):
+        raise RuntimeError("Bad or no dangle type.")
+    this.context = ctx
+
+
+def rpgReset():
+    _ctx().reset()
+
+
+def _bufferBind(data, type, stride, offset, count=None):
+    """NoesisPython's generic buffer binder (NoesisPython.dll 1800741c0): the type must be an
+    RPGEODATA_ value, the stride at least 1 and the offset not negative ("Invalid parameter");
+    the buffer must not be empty ("Failed to acquire buffer bytes") and must reach the offset.
+    Counted binds (colors, bone indices/weights) need a count of at least 1."""
+    if isinstance(type, bool) or type not in _rpgctx.DATA_TYPES or stride < 1 or offset < 0:
+        raise RuntimeError("Invalid parameter")
+    raw = _rpgctx.acquireBytes(data)
+    if len(raw) < offset:
+        raise RuntimeError("Buffer offset is > size of buffer")
+    if count is not None and count < 1:
+        raise RuntimeError("Invalid parameter")
+    return data
+
+
+def _bind(attr, data, type, stride, offset, components, counted=False):
+    c = _ctx()
+    if data is None:
+        c.binds.pop(attr, None)
+        return
+    data = _bufferBind(data, type, stride, offset, components if counted else None)
+    c.binds[attr] = (data, type, stride, offset, max(components, 0))
+
+
+def rpgBindPositionBuffer(data, type, stride, unused=-1):
+    _bind(_rpgctx.POSITION, data, type, stride, 0, 3)
+
+def rpgBindPositionBufferOfs(data, type, stride, offset, unused=-1):
+    _bind(_rpgctx.POSITION, data, type, stride, offset, 3)
+
+def rpgBindNormalBuffer(data, type, stride, unused=-1):
+    _bind(_rpgctx.NORMAL, data, type, stride, 0, 3)
+
+def rpgBindNormalBufferOfs(data, type, stride, offset, unused=-1):
+    _bind(_rpgctx.NORMAL, data, type, stride, offset, 3)
+
+def rpgBindTangentBuffer(data, type, stride, unused=-1):
+    _bind(_rpgctx.TANGENT, data, type, stride, 0, 4)
+
+def rpgBindTangentBufferOfs(data, type, stride, offset, unused=-1):
+    _bind(_rpgctx.TANGENT, data, type, stride, offset, 4)
+
+def rpgBindUV1Buffer(data, type, stride, unused=-1):
+    _bind(_rpgctx.uvAttr(0), data, type, stride, 0, 2)
+
+def rpgBindUV1BufferOfs(data, type, stride, offset, unused=-1):
+    _bind(_rpgctx.uvAttr(0), data, type, stride, offset, 2)
+
+def rpgBindUV2Buffer(data, type, stride, unused=-1):
+    _bind(_rpgctx.uvAttr(1), data, type, stride, 0, 2)
+
+def rpgBindUV2BufferOfs(data, type, stride, offset, unused=-1):
+    _bind(_rpgctx.uvAttr(1), data, type, stride, offset, 2)
+
+def rpgBindUVXBuffer(data, type, stride, index, count, unused=-1):
+    """UVX sets follow UV1/UV2: they end up in NoeMesh.uvxList."""
+    _bind(_rpgctx.uvAttr(2 + max(index, 0)), data, type, stride, 0, count)
+
+def rpgBindUVXBufferOfs(data, type, stride, index, count, offset, unused=-1):
+    _bind(_rpgctx.uvAttr(2 + max(index, 0)), data, type, stride, offset, count)
+
+def rpgBindColorBuffer(data, type, stride, count=-1):
+    _bind(_rpgctx.COLOR, data, type, stride, 0, count, True)
+
+def rpgBindColorBufferOfs(data, type, stride, offset, count=-1):
+    _bind(_rpgctx.COLOR, data, type, stride, offset, count, True)
+
+def rpgBindBoneIndexBuffer(data, type, stride, count=-1):
+    _bind(_rpgctx.BONEINDEX, data, type, stride, 0, count, True)
+
+def rpgBindBoneIndexBufferOfs(data, type, stride, offset, count=-1):
+    _bind(_rpgctx.BONEINDEX, data, type, stride, offset, count, True)
+
+def rpgBindBoneWeightBuffer(data, type, stride, count=-1):
+    _bind(_rpgctx.BONEWEIGHT, data, type, stride, 0, count, True)
+
+def rpgBindBoneWeightBufferOfs(data, type, stride, offset, count=-1):
+    _bind(_rpgctx.BONEWEIGHT, data, type, stride, offset, count, True)
+
+
+def rpgBindUserDataBuffer(name, data, elemSize, stride, offset=0):
+    """Per-vertex user data (stride 0: one element for the whole mesh, per instance). None
+    unbinds the name; the buffer must not be empty and the offset inside it ("Bad
+    data/offset."), the element size at least 1 and the stride not negative ("Bad elem
+    size/stride.")."""
+    c = _ctx()
+    if data is None:
+        c.userBinds = [u for u in c.userBinds if u[0] != name]
+        return
+    try:
+        raw = _rpgctx.acquireBytes(data)
+    except RuntimeError:
+        raise RuntimeError("Bad data/offset.")
+    if offset < 0 or offset >= len(raw):
+        raise RuntimeError("Bad data/offset.")
+    if elemSize < 1 or stride < 0:
+        raise RuntimeError("Bad elem size/stride.")
+    c.userBinds = [u for u in c.userBinds if u[0] != name] + [(name, data, elemSize, stride, offset)]
+
+
+def rpgClearBufferBinds():
+    c = _ctx()
+    c.binds = {}
+    c.userBinds = []
+
+
+def rpgCommitTriangles(data, type, numIdx, shape, usePlotMap=1):
+    """NoesisPython's checks (NoesisPython.dll 180076f10) on the index buffer and the index count
+    for the primitive type, then the engine's checked commit (rapi/Context.py). Without index
+    data (None) the vertices are drawn in order and the index type is not used."""
+    c = _ctx()
+    if data is not None:
+        raw = _rpgctx.acquireBytes(data)
+        if isinstance(type, bool) or type not in _rpgctx.DATA_TYPES or numIdx < 0:
+            raise RuntimeError("Invalid parameter")
+        if len(raw) < np.dtype(_rpgctx.DATA_TYPES[type][0]).itemsize * numIdx:
+            raise RuntimeError("The buffer you provided is not larger enough to provide an index list in the given "
+                               "data type")
+    if numIdx <= 0:
+        return
+    if shape == noesis.RPGEO_TRIANGLE and numIdx % 3:
+        raise RuntimeError("Number of indices must be evenly divisible by 3 with RPGEO_TRIANGLE")
+    if shape in (noesis.RPGEO_QUAD, noesis.RPGEO_QUAD_ABC_BCD, noesis.RPGEO_QUAD_ABC_ACD,
+                 noesis.RPGEO_QUAD_ABC_DCA) and numIdx % 4:
+        raise RuntimeError("Number of indices must be evenly divisible by 4 with RPGEO_QUAD")
+    if shape in (noesis.RPGEO_TRIANGLE_STRIP, noesis.RPGEO_TRIANGLE_FAN, noesis.RPGEO_TRIANGLE_STRIP_FLIPPED) \
+            and numIdx < 3:
+        raise RuntimeError("At least 3 indices must be provided for triangle primitive types")
+    if shape not in range(0, 12):
+        shape = noesis.RPGEO_NONE  # the engine warns and adds the vertices without triangles
+    c.commit(data, type, numIdx, shape, usePlotMap)
+
+
+def rpgSetName(name):
+    _ctx().setName(name)
+
+def rpgSetMaterial(material):
+    _ctx().setMaterial(material)
+
+def rpgSetLightmap(name):
+    _ctx().setLightmap(name)
+
+def rpgClearMaterials():
+    _ctx().clearMaterials()
+
+def rpgClearNames():
+    _ctx().clearNames()
+
+
+def rpgSetBoneMap(boneMap):
+    """None clears the map; otherwise a non-empty list or tuple ("Did not pass valid list" /
+    "List is not a valid size"); entries that are not ints are 0."""
+    c = _ctx()
+    if boneMap is None:
+        c.boneMap = None
+        return
+    if not isinstance(boneMap, (list, tuple)):
+        raise RuntimeError("Did not pass valid list")
+    if len(boneMap) < 1:
+        raise RuntimeError("List is not a valid size")
+    c.boneMap = [int(v) if isinstance(v, int) and -2 ** 31 <= v < 2 ** 31 else 0 for v in boneMap]
+
+
+def _vec3(v):
+    return np.array([float(v[0]), float(v[1]), float(v[2])], np.float32)
+
+
+def rpgSetTransform(transform):
+    """NoeMat43 (rows: axes, origin) applied to the following commits' positions (as points) and
+    normals (3x3, renormalized); None clears it."""
+    c = _ctx()
+    if transform is None:
+        c.transform = None
+        return
+    try:
+        c.transform = np.stack([_vec3(transform[r]) for r in range(4)])
+    except Exception:
+        raise RuntimeError("Invalid matrix")
+
+
+def _scaleBias(scale, bias):
+    if scale is None and bias is None:
+        return None
+    s = np.ones(3, np.float32) if scale is None else _vec3(scale)
+    b = np.zeros(3, np.float32) if bias is None else _vec3(bias)
+    return s, b
+
+
+def rpgSetPosScaleBias(scale, bias):
+    sb = _scaleBias(scale, bias)
+    _ctx().posScaleBias = sb
+
+
+def rpgSetUVScaleBias(scale, bias, slot=0):
+    """slot 0 is UV1, 1 UV2, 2..9 the UVX sets (noesis.dll rpgSetUVXScaleBias); only x and y are
+    used. None, None disables it for the slot."""
+    sb = _scaleBias(scale, bias)
+    c = _ctx()
+    if 0 <= slot < 10:
+        c.uvScaleBias[slot] = (sb[0][:2], sb[1][:2]) if sb is not None else None
+
+
+def rpgSetOption(option, value):
+    _ctx().setOption(option, value != 0)
+
+def rpgGetOption(option):
+    return 1 if _ctx().options & option else 0
+
+def rpgSetEndian(bigEndian):
+    _ctx().setOption(noesis.RPGOPT_BIGENDIAN, bigEndian != 0)
+
+def rpgSetTriWinding(backward):
+    _ctx().setOption(noesis.RPGOPT_TRIWINDBACKWARD, backward != 0)
+
+def rpgSetStripEnder(value):
+    _ctx().stripEnder = ((int(value) + 2 ** 31) % 2 ** 32) - 2 ** 31
+
+def rpgGetStripEnder():
+    return _ctx().stripEnder
+
+def rpgGetVertexCount():
+    return _ctx().vertexCount()
+
+def rpgGetTriangleCount():
+    return _ctx().triangleCount()
+
+
+# morphs
+
+def _feedMorph(slot, data, type, stride, offset):
+    c = _ctx()
+    if data is None:
+        c.morphFeeds[slot] = None
+        return
+    c.morphFeeds[slot] = (_bufferBind(data, type, stride, offset), type, stride, offset)
+
+def rpgFeedMorphTargetPositions(data, type, stride, unused=-1):
+    _feedMorph(0, data, type, stride, 0)
+
+def rpgFeedMorphTargetPositionsOfs(data, type, stride, offset, unused=-1):
+    _feedMorph(0, data, type, stride, offset)
+
+def rpgFeedMorphTargetNormals(data, type, stride, unused=-1):
+    _feedMorph(1, data, type, stride, 0)
+
+def rpgFeedMorphTargetNormalsOfs(data, type, stride, offset, unused=-1):
+    _feedMorph(1, data, type, stride, offset)
+
+def rpgCommitMorphFrame(numMFPos):
+    _ctx().commitMorphFrame(numMFPos)
+
+def rpgCommitMorphFrameSet():
+    _ctx().commitMorphFrameSet()
+
+def rpgClearMorphs():
+    c = _ctx()
+    c.morphFeeds = [None, None]
+    c.clearMorphs()
+
+def rpgGetMorphBase():
+    return _ctx().morphBase
+
+def rpgSetMorphBase(base):
+    _ctx().setMorphBase(base)
+
+
+# processing passes over everything committed so far (rapi/rpgeo.py)
+
+def rpgSmoothNormals():
+    rapi.rpgeo.smoothNormals(_ctx())
+
+def rpgFlatNormals():
+    rapi.rpgeo.flatNormals(_ctx())
+
+def rpgSmoothTangents():
+    rapi.rpgeo.smoothTangents(_ctx())
+
+def rpgUnifyBinormals(flip):
+    rapi.rpgeo.unifyBinormals(_ctx(), flip != 0)
+
+def rpgCreatePlaneSpaceUVs():
+    rapi.rpgeo.planeSpaceUVs(_ctx())
+
+def rpgOptimize():
+    rapi.rpgeo.optimize(_ctx())
+
+
+def rpgSkinPreconstructedVertsToBones(bones, start=0, count=-1):
+    """Skin the committed vertices with the bones' matrices (NoesisPython parses the list as for
+    multiplyBones: bones sit at their NoeBone.index, gaps are identity)."""
+    from rapi.bones import _parseBones
+
+    c = _ctx()
+    native = _parseBones(bones)
+    if not native:
+        noesis.doException("Invalid bone list")
+    rapi.rpgeo.skinToBones(c, [b.mat for b in native], max(start, 0), count if count >= 0 else None)
+
+
+# model construction (rapi/rpgbuild.py)
+
+def rpgConstructModel():
+    return _rpgbuild.constructModel(_ctx())
+
+def rpgConstructModelSlim():
+    return rpgConstructModel()
+
+def rpgConstructModelAndSort():
+    c = _ctx()
+    rapi.rpgeo.sortTriangles(c)  # it stays sorted in the context, as in the engine
+    return _rpgbuild.constructModel(c)
+
+def rpgConstructModelAndSortSlim():
+    return rpgConstructModelAndSort()
+
+
 # immediate mode (rapi/rpgimm.py)
 
 def immBegin(shape):
-    _imm.begin(this.context, shape)
+    _imm.begin(_ctx(), shape)
 
 def immEnd():
-    _imm.end(this.context)
+    _imm.end(_ctx())
 
 def immVertex3(vertex):
-    _imm.feedList(this.context, _imm.POSITION, vertex, 3)
+    _imm.feedList(_ctx(), _imm.POSITION, vertex, 3)
 
 def immNormal3(normal):
-    _imm.feedList(this.context, _imm.NORMAL, normal, 3)
+    _imm.feedList(_ctx(), _imm.NORMAL, normal, 3)
 
 def immTangent4(tangent):
-    _imm.feedList(this.context, _imm.TANGENT, tangent, 4)
+    _imm.feedList(_ctx(), _imm.TANGENT, tangent, 4)
 
 def immUV2(uv, slot=0):
-    _imm.feedList(this.context, _imm.UV, uv, 2, max(0, slot))
+    _imm.feedList(_ctx(), _imm.UV, uv, 2, max(0, slot))
 
 def immLMUV2(lmuv):
-    _imm.feedList(this.context, _imm.UV, lmuv, 2, 1)
+    _imm.feedList(_ctx(), _imm.UV, lmuv, 2, 1)
 
 def immColor3(color):
-    _imm.feedList(this.context, _imm.COLOR, color, 3)
+    _imm.feedList(_ctx(), _imm.COLOR, color, 3)
 
 def immColor4(color):
-    _imm.feedList(this.context, _imm.COLOR, color, 4)
+    _imm.feedList(_ctx(), _imm.COLOR, color, 4)
 
 def immBoneIndex(boneIndex):
-    _imm.feedList(this.context, _imm.BONEINDEX, boneIndex, None)
+    _imm.feedList(_ctx(), _imm.BONEINDEX, boneIndex, None)
 
 def immBoneWeight(boneWeight):
-    _imm.feedList(this.context, _imm.BONEWEIGHT, boneWeight, None)
+    _imm.feedList(_ctx(), _imm.BONEWEIGHT, boneWeight, None)
+
+def immUserData(name, data, flags=0):
+    _imm.userData(_ctx(), name, data)
+
+def immVertMorphIndex(index):
+    _imm.morphIndex(_ctx(), index)
 
 def _typedFeed(attr, type, count):
     def feed(data, offset=0):
-        _imm.feedData(this.context, attr, data, type, count, offset)
+        _imm.feedData(_ctx(), attr, data, type, count, offset)
     return feed
 
 def _uvFeed(type):
     def feed(data, offset=0, slot=0):
-        _imm.feedData(this.context, _imm.UV, data, type, 2, offset, max(0, slot))
+        _imm.feedData(_ctx(), _imm.UV, data, type, 2, offset, max(0, slot))
     return feed
 
 def _countedFeed(attr, type):
     def feed(data, count, offset=0):
-        _imm.feedData(this.context, attr, data, type, count, offset)
+        _imm.feedData(_ctx(), attr, data, type, count, offset)
     return feed
 
 def _anyFeed(attr, slot=0):
     def feed(data, type, count, offset=0):
-        _imm.feedData(this.context, attr, data, type, count, offset, slot)
+        _imm.feedData(_ctx(), attr, data, type, count, offset, slot)
     return feed
 
 _F, _HF, _S, _US = noesis.RPGEODATA_FLOAT, noesis.RPGEODATA_HALFFLOAT, noesis.RPGEODATA_SHORT, noesis.RPGEODATA_USHORT
@@ -216,7 +552,7 @@ immColor3f, immColor3hf, immColor3s, immColor3us = (_typedFeed(_imm.COLOR, t, 3)
 immColor4f, immColor4hf, immColor4s, immColor4us = (_typedFeed(_imm.COLOR, t, 4) for t in (_F, _HF, _S, _US))
 immUV2f, immUV2hf, immUV2s, immUV2us = (_uvFeed(t) for t in (_F, _HF, _S, _US))
 immLMUV2f, immLMUV2hf, immLMUV2s, immLMUV2us = (
-    lambda data, offset=0, _t=t: _imm.feedData(this.context, _imm.UV, data, _t, 2, offset, 1) for t in (_F, _HF, _S, _US))
+    lambda data, offset=0, _t=t: _imm.feedData(_ctx(), _imm.UV, data, _t, 2, offset, 1) for t in (_F, _HF, _S, _US))
 immBoneIndexb, immBoneIndexi, immBoneIndexs, immBoneIndexub, immBoneIndexui, immBoneIndexus = (
     _countedFeed(_imm.BONEINDEX, t) for t in (noesis.RPGEODATA_BYTE, noesis.RPGEODATA_INT, _S, noesis.RPGEODATA_UBYTE,
                                              noesis.RPGEODATA_UINT, _US))
@@ -231,211 +567,6 @@ immColorX = _anyFeed(_imm.COLOR)
 immBoneIndexX = _anyFeed(_imm.BONEINDEX)
 immBoneWeightX = _anyFeed(_imm.BONEWEIGHT)
 
-def immUserData(*args):
-    logNotImplementedMethod('immUserData', locals())
-
-def immVertMorphIndex(*args):
-    logNotImplementedMethod('immVertMorphIndex', locals())
-
-def rpgBindBoneIndexBuffer(data, type, stride, count):
-    return rpgBindBoneIndexBufferOfs(data, type, stride, 0, count)
-
-def rpgBindBoneIndexBufferOfs(data, type, stride, offset, count):
-    unpackedBuffer = unpackBuffer(data, type, stride, offset, count)
-    this.context.boneIndexBuffer = unpackedBuffer
-
-def rpgBindBoneWeightBuffer(data, type, stride, count):
-    return rpgBindBoneWeightBufferOfs(data, type, stride, 0, count)
-
-def rpgBindBoneWeightBufferOfs(data, type, stride, offset, count):
-    unpackedBuffer = unpackBuffer(data, type, stride, offset, count)
-    this.context.boneWeightBuffer = unpackedBuffer
-
-def rpgBindColorBuffer(data, type, stride, count):
-    return rpgBindColorBufferOfs(data, type, stride, 0, count)
-
-def rpgBindColorBufferOfs(data, type, stride, offset, count):
-    if not 1 <= count <= 4:
-        noesis.doException('rpgBindColorBufferOfs, count argument must be one of 1, 2, 3, 4')
-
-    unpackedBuffer = unpackBuffer(data, type, stride, offset, count)
-    this.context.colorBuffer = unpackedBuffer
-
-def rpgBindNormalBuffer(data, type, stride):
-    return rpgBindNormalBufferOfs(data, type, stride, 0)
-
-def rpgBindNormalBufferOfs(data, type, stride, offset):
-    unpackedBuffer = unpackBuffer(data, type, stride, offset, 3)
-    this.context.normalBuffer = unpackedBuffer
-
-def rpgBindPositionBuffer(data, type, stride):
-    return rpgBindPositionBufferOfs(data, type, stride, 0)
-
-def rpgBindPositionBufferOfs(data, type, stride, offset):
-    unpackedBuffer = unpackBuffer(data, type, stride, offset, 3)
-    this.context.vertexBuffer = unpackedBuffer
-
-def rpgBindTangentBuffer(data, type, stride):
-    return rpgBindTangentBufferOfs(data, type, stride, 0)
-
-def rpgBindTangentBufferOfs(data, type, stride, offset):
-    logNotImplementedMethod('rpgBindTangentBufferOfs', locals())
-
-def rpgBindUserDataBuffer(data, type, stride):
-    return rpgBindUserDataBufferOfs(data, type, stride, 0)
-
-def rpgBindUserDataBufferOfs(data, type, stride, offset):
-    logNotImplementedMethod('rpgBindUserDataBufferOfs', locals())
-
-def rpgBindUV1Buffer(data, type, stride):
-    return rpgBindUV1BufferOfs(data, type, stride, 0)
-
-def rpgBindUV1BufferOfs(data, type, stride, offset):
-    unpackedBuffer = unpackBuffer(data, type, stride, offset, 2)
-    this.context.uvBuffer = unpackedBuffer
-
-def rpgBindUV2Buffer(data, type, stride):
-    return rpgBindUV2BufferOfs(data, type, stride, 0)
-
-def rpgBindUV2BufferOfs(data, type, stride, offset):
-    unpackedBuffer = unpackBuffer(data, type, stride, offset, 2)
-    this.context.uv2Buffer = unpackedBuffer
-
-def rpgClearBufferBinds():
-    this.context.clearBuffers()
-
-def rpgClearMaterials(*args):
-    logNotImplementedMethod('rpgClearMaterials', locals())
-
-def rpgClearMorphs(*args):
-    logNotImplementedMethod('rpgClearMorphs', locals())
-
-def rpgClearNames(*args):
-    logNotImplementedMethod('rpgClearNames', locals())
-
-def rpgCommitMorphFrame(numMFPos):
-    logNotImplementedMethod('rpgCommitMorphFrame', locals())
-
-def rpgCommitMorphFrameSet():
-    logNotImplementedMethod('rpgCommitMorphFrameSet', locals())
-
-def rpgCommitTriangles(data, type, numIdx, shape, usePlotMap=1):
-    if data is None:
-        # no index data: the bound vertices in order (the index type is not used)
-        unpackedBuffer = np.arange(numIdx, dtype=np.uint32)
-        type = noesis.RPGEODATA_UINT
-    else:
-        unpackedBuffer = np.frombuffer(data, dtype=UNPACK_DTYPES[type], count=numIdx).copy()
-    this.context.commit(unpackedBuffer, type, numIdx, shape, usePlotMap)
-
-def rpgConstructModel():
-    meshes = this.context.meshes
-    model = inc_noesis.NoeModel(meshes)
-    return model
-
-def rpgConstructModelSlim():
-    return rpgConstructModel()
-
-def rpgCreateContext():
-    context = Context()
-    this.context = context
-    return context
-
-def rpgCreatePlaneSpaceUVs():
-    logNotImplementedMethod('rpgCreatePlaneSpaceUVs', locals())
-
-def rpgFeedMorphTargetNormals(morphNrmAr, type, stride):
-    logNotImplementedMethod('rpgFeedMorphTargetNormals', locals())
-
-def rpgFeedMorphTargetNormalsOfs(morphNrmAr, type, stride, offset):
-    logNotImplementedMethod('rpgFeedMorphTargetNormalsOfs', locals())
-
-def rpgFeedMorphTargetPositions(morphPosAr, type, stride):
-    logNotImplementedMethod('rpgFeedMorphTargetPositions', locals())
-
-def rpgFeedMorphTargetPositionsOfs(morphPosAr, type, stride, offset):
-    logNotImplementedMethod('rpgFeedMorphTargetPositionsOfs', locals())
-
-def rpgFlatNormals():
-    rapi.rpgeo.flatNormals(this.context)
-
-def rpgGetMorphBase(*args):
-    logNotImplementedMethod('rpgGetMorphBase', locals())
-
-def rpgGetOption(*args):
-    logNotImplementedMethod('rpgGetOption', locals())
-
-def rpgGetStripEnder(*args):
-    logNotImplementedMethod('rpgGetStripEnder', locals())
-
-def rpgGetTriangleCount(*args):
-    logNotImplementedMethod('rpgGetTriangleCount', locals())
-
-def rpgGetVertexCount():
-    logNotImplementedMethod('rpgGetVertexCount', locals())
-
-def rpgOptimize():
-    rapi.rpgeo.optimize(this.context)
-
-def rpgReset():
-    logNotImplementedMethod('rpgReset', locals())
-
-def rpgSetActiveContext(*args):
-    logNotImplementedMethod('rpgSetActiveContext', locals())
-
-def rpgSetBoneMap(boneMap):
-    this.context.boneMap = boneMap
-
-def rpgSetEndian(bigEndian):
-    logNotImplementedMethod('rpgSetEndian', locals())
-
-def rpgSetLightmap(name):
-    this.context.lightMap = name
-    Context.register(this.context.materialTable, name)
-
-def rpgSetMaterial(material):
-    this.context.material = material
-    Context.register(this.context.materialTable, material)
-
-def rpgSetMorphBase(*args):
-    logNotImplementedMethod('rpgSetMorphBase', locals())
-
-def rpgSetName(name):
-    this.context.name = name
-    Context.register(this.context.nameTable, name)
-
-def rpgSetOption(key, value):
-    logNotImplementedMethod('rpgSetOption', locals())
-
-def rpgSetPosScaleBias(*args):
-    logNotImplementedMethod('rpgSetPosScaleBias', locals())
-
-def rpgSetStripEnder(*args):
-    logNotImplementedMethod('rpgSetStripEnder', locals())
-
-def rpgSetTransform(transform):
-    # NoeMat43 applied to positions (as points) and normals (rotated, renormalized) of the
-    # following commits; None clears it
-    this.context.setTransform(transform)
-
-def rpgSetTriWinding(*args):
-    logNotImplementedMethod('rpgSetTriWinding', locals())
-
-def rpgSetUVScaleBias(scale, bias):
-    this.context.uvScaleBias = { "scale": scale, "bias": bias }
-
-def rpgSkinPreconstructedVertsToBones(bindCorrectionBones, numPreCommitVerts, numVertsToSkin):
-    logNotImplementedMethod('rpgSkinPreconstructedVertsToBones', locals())
-
-def rpgSmoothNormals(*args):
-    logNotImplementedMethod('rpgSmoothNormals', locals())
-
-def rpgSmoothTangents():
-    logNotImplementedMethod('rpgSmoothTangents', locals())
-
-def rpgUnifyBinormals(unk_1):
-    logNotImplementedMethod('rpgUnifyBinormals', locals())
-
 def setPreviewOption(key, value):
     # Stored for the viewer (e.g. "setAnimSpeed" -> frames per second).
     this.previewOptions[key] = value
@@ -449,14 +580,3 @@ def unpackPS2VIF(*args):
 
 def setLastCheckedName(name):
     this.lastCheckedName = name
-
-def unpackBuffer(data, type, stride, offset, count):
-    """(vertices, count) numpy array of the `count` values at `offset` in every `stride`
-    bytes of `data`; vertices whose values would run past the end are dropped."""
-    dtype = np.dtype(UNPACK_DTYPES[type])
-    data = memoryview(data).cast('B')
-    need = offset + dtype.itemsize * count
-    n = (len(data) - need) // stride + 1 if len(data) >= need else 0
-    view = np.ndarray((n, count), dtype=dtype, buffer=data, offset=offset,
-                      strides=(stride, dtype.itemsize))
-    return view.copy()

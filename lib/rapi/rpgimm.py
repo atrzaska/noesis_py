@@ -10,19 +10,16 @@ reader 180070330) and noesis.dll (rpgBegin/rpgEnd, rpgVertex*, GenerateTriList 1
   immBegin/immEnd too; vertices fed outside a block are dropped.
 - immVertex* ("must be called last") emits a vertex with the current attributes.
 - immEnd turns the block into triangles as the engine does (the whole block is one strip) and
-  commits them like rpgCommitTriangles: one mesh with the context's name, material, lightmap,
-  bone map and transform.
+  adds them to the vertex pool like rpgCommitTriangles (rapi/Context.py): the context's name,
+  material, lightmap, bone map, scale/bias and transform, tangents, every uv slot, user data
+  (immUserData) and morph frames (immVertMorphIndex).
 - Plain feeds take a list or tuple; typed feeds read a buffer at an optional byte offset,
   8/16-bit integers normalized (rpgDataToFloat), normals and tangents of unsigned types biased
   to -1..1 and always renormalized.
-
-Not supported by noesis_py's meshes (fed, then dropped at immEnd): tangents and uv slots
-above 1 (UVX sets). immUserData and immVertMorphIndex are still stubs.
 """
 import numpy as np
 
 import noesis
-from util import logNotImplementedMethod
 
 BAD_DATA = "The data provided cannot be interpreted as a bytearray or is too small for the requested data."
 
@@ -46,12 +43,14 @@ class ImmState:
         self.uvs = []  # per uv slot: (u, v, w) or None
         self.boneIndices = []
         self.boneWeights = []
+        self.user = []  # immUserData: (name, bytes)
+        self.morph = None  # immVertMorphIndex: (morph vertex, set start, set end)
         self.prim = None  # the block's primitive type while immBegin..immEnd is open
         self.vertices = []
 
     def snapshot(self, position):
         return (position, self.normal, self.tangent, self.color, tuple(self.uvs), tuple(self.boneIndices),
-                tuple(self.boneWeights))
+                tuple(self.boneWeights), tuple(self.user), self.morph)
 
 
 def _state(context):
@@ -172,8 +171,32 @@ def begin(context, prim):
         s.vertices = []
 
 
+def userData(context, name, data):
+    """immUserData: named per-vertex bytes for the following vertices (None unsets them)."""
+    from rapi.Context import acquireBytes
+
+    raw = None if data is None else bytes(acquireBytes(data))
+    s = _state(context)
+    s.user = [(n, d) for n, d in s.user if n != name]
+    if raw is not None:
+        s.user.append((name, raw))
+
+
+def morphIndex(context, index):
+    """immVertMorphIndex (noesis.dll 180001e90): following vertices take the current morph
+    set's values at morph vertex `index`. A negative index, or no current set, clears it."""
+    s = _state(context)
+    valid = index >= 0 and context.morphCount >= 1 and 0 <= context.morphBase < context.morphCount
+    s.morph = (index, context.morphBase, context.morphCount) if valid else None
+
+
 def end(context):
-    """immEnd: the block's vertices and triangles become a committed mesh."""
+    """immEnd: the block's vertices and triangles become a piece of the vertex pool, like a
+    commit: the context's name, material, lightmap, bone map (indices mapped, unmapped ones
+    kept; weights not normalized), scale/bias and transform; morph frames from the set of the
+    first vertex with a morph index (zeros for vertices without one)."""
+    from rapi.Context import generateTriList
+
     s = _state(context)
     if s.prim is None:
         return
@@ -182,99 +205,43 @@ def end(context):
     if not verts:
         return
     n = len(verts)
-    arrays = {"positions": np.array([v[0] for v in verts], np.float32)}
+    piece = context.newPiece()
+    piece.positions = np.array([v[0] for v in verts], np.float32).reshape(n, 3)
     if any(v[1] is not None for v in verts):
-        arrays["normals"] = np.array([v[1] or (0.0, 0.0, 0.0) for v in verts], np.float32)
+        piece.normals = np.array([v[1] or (0.0, 0.0, 0.0) for v in verts], np.float32)
     if any(v[2] is not None for v in verts):
-        logNotImplementedMethod("immTangent4 (tangents are not kept on noesis_py meshes)", {})
+        piece.tangents = np.array([v[2] or (0.0, 0.0, 0.0, 1.0) for v in verts], np.float32)
     if any(v[3] is not None for v in verts):
-        arrays["colors"] = np.array([v[3] or (1.0, 1.0, 1.0, 1.0) for v in verts], np.float32)
-    for slot, name in ((0, "uvs"), (1, "lmUVs")):
+        piece.colors = np.array([v[3] or (1.0, 1.0, 1.0, 1.0) for v in verts], np.float32)
+    slots = max(len(v[4]) for v in verts)
+    for slot in range(slots):
         if any(len(v[4]) > slot and v[4][slot] is not None for v in verts):
-            arrays[name] = np.array([(v[4][slot] if len(v[4]) > slot and v[4][slot] else (0.0, 0.0, 0.0))[:2]
-                                     for v in verts], np.float32)
-    if any(len(v[4]) > 2 and any(u is not None for u in v[4][2:]) for v in verts):
-        logNotImplementedMethod("immUV2 (uv slots above 1 are not kept on noesis_py meshes)", {})
+            while len(piece.uvs) <= slot:
+                piece.uvs.append(None)
+            piece.uvs[slot] = np.array([(v[4][slot] if len(v[4]) > slot and v[4][slot] else (0.0, 0.0, 0.0))
+                                        for v in verts], np.float32)
     k = max(max(len(v[5]), len(v[6])) for v in verts)
     if k:
-        arrays["boneIndexBuffer"] = np.array([_pad(v[5], k, (0,) * k) for v in verts], np.int32).reshape(n, k)
-        arrays["weights"] = np.array([_pad(v[6], k, (0.0,) * k) for v in verts], np.float32).reshape(n, k)
-    tris = np.array(generateTriList(prim, n), np.uint32)
-    context.commitArrays(arrays, tris, noesis.RPGEODATA_UINT, len(tris), noesis.RPGEO_TRIANGLE, 1)
-
-
-def generateTriList(prim, n):
-    """The engine's triangle list generation (noesis.dll 18000b370, "GenerateTriList") for an
-    immBegin/immEnd block of n vertices, which is one strip:
-
-    - triangles: nothing unless n is a multiple of 3; degenerate triangles are kept.
-    - strips: (a, b, c) to start (reversed for the flipped strip), then alternately (i, i-1, i-2)
-      and (i-2, i-1, i); in immediate mode the flipped strip starts on the other parity.
-    - quad strips: like strips, but the start consumes 4 vertices for one triangle (a, b, c).
-    - fans: (0, i-1, i). Polygons: (0, 1, 2), then (i, 0, i-1).
-    - quads: (a, b, c) and then (d, c, b) for RPGEO_QUAD, (b, c, d), (a, c, d) and (d, c, a) for
-      the ABC_BCD, ABC_ACD and ABC_DCA variants.
-    Points and unknown types give no triangles. Indices are the vertices' block positions."""
-    tris = []
-
-    def push(a, b, c, skipDegenerate):
-        if not skipDegenerate or (a != b and a != c and b != c):
-            tris.extend((a, b, c))
-
-    if prim == noesis.RPGEO_TRIANGLE:
-        if n % 3 == 0:
-            tris.extend(range(n))
-    elif prim in (noesis.RPGEO_TRIANGLE_STRIP, noesis.RPGEO_TRIANGLE_STRIP_FLIPPED, noesis.RPGEO_QUAD_STRIP):
-        quad = prim == noesis.RPGEO_QUAD_STRIP
-        flipped = prim == noesis.RPGEO_TRIANGLE_STRIP_FLIPPED
-        if not quad and n < 3:
-            return tris
-        startBelow = 4 if quad else 3
-        parity = flipped
-        counter = i = 0
-        while i < n:
-            if counter < startBelow:
-                if n < i + 3:
-                    break
-                if flipped:
-                    push(i + 2, i + 1, i, True)
-                else:
-                    push(i, i + 1, i + 2, True)
-                skip = 3 if quad else 2
-                i += skip
-                counter += skip
-            else:
-                if parity:
-                    push(i - 2, i - 1, i, True)
-                else:
-                    push(i, i - 1, i - 2, True)
-                parity = not parity
-            i += 1
-            counter += 1
-    elif prim == noesis.RPGEO_TRIANGLE_FAN:
-        counter = i = 0
-        while i < n:
-            if counter < 3:
-                if n < i + 3:
-                    break
-                push(i, i + 1, i + 2, True)
-                i += 2
-                counter += 2
-            else:
-                push(0, i - 1, i, True)
-            i += 1
-            counter += 1
-    elif prim == noesis.RPGEO_POLYGON:
-        if n >= 3:
-            push(0, 1, 2, False)
-            for i in range(3, n):
-                push(i, 0, i - 1, False)
-    elif prim in (noesis.RPGEO_QUAD, noesis.RPGEO_QUAD_ABC_BCD, noesis.RPGEO_QUAD_ABC_ACD, noesis.RPGEO_QUAD_ABC_DCA):
-        second = {
-            noesis.RPGEO_QUAD: (3, 2, 1), noesis.RPGEO_QUAD_ABC_BCD: (1, 2, 3),
-            noesis.RPGEO_QUAD_ABC_ACD: (0, 2, 3), noesis.RPGEO_QUAD_ABC_DCA: (3, 2, 0),
-        }[prim]
-        for q in range(0, n - n % 4, 4):
-            push(q, q + 1, q + 2, False)
-            push(q + second[0], q + second[1], q + second[2], False)
-    return tris
+        idx = np.array([_pad(v[5], k, (0,) * k) for v in verts], np.int64).reshape(n, k)
+        if context.boneMap is not None:
+            lut = np.asarray(context.boneMap, np.int64)
+            inside = (idx >= 0) & (idx < len(lut))
+            idx = np.where(inside, lut[np.clip(idx, 0, len(lut) - 1)], idx)
+        piece.boneIndices = idx.astype(np.int32)
+        piece.boneWeights = np.array([_pad(v[6], k, (0.0,) * k) for v in verts], np.float32).reshape(n, k)
+    names = []
+    for v in verts:
+        for name, _ in v[7]:
+            if name not in names:
+                names.append(name)
+    for name in names:
+        values = [dict(v[7]).get(name, b"") for v in verts]
+        elem = max(len(d) for d in values)
+        piece.userStreams.append([name, b"".join(d + bytes(elem - len(d)) for d in values), elem, 0])
+    context.applyTransforms(piece)
+    morph = next((v[8] for v in verts if v[8] is not None), None)
+    if morph is not None:
+        sources = np.array([v[8][0] if v[8] is not None else -1 for v in verts], np.int64)
+        context.attachMorphSet(piece, morph[1], morph[2], sources)
+    piece.triangles = generateTriList(prim, np.arange(n), None)
+    context.pieces.append(piece)
