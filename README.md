@@ -14,6 +14,10 @@ On a screenshot you can see a PMX model loaded with `fmt_MikuMikuDance_pmx.py` n
 - cpython3
 - pip3
 - direnv
+- a GPU with Metal, Vulkan or Direct3D 12 for the preview (wgpu)
+
+`setup` installs the Python packages (requirements.txt) into `pip/`: numpy, bitstring,
+pygame-ce (fonts and image files), wgpu, rendercanvas and glfw (the preview).
 
 # Installation
 
@@ -98,9 +102,11 @@ Differences from Noesis:
   `swapHandedness`;
 - morphs (NoeMesh.morphList) are not played.
 
-The shaders are GLSL 1.20 (the GL 2.1 context pygame opens; PBR also needs
-`GL_ARB_shader_texture_lod` and float textures); without them the viewer falls back to the
-fixed-function path.
+The preview renders with wgpu (WebGPU: Metal, Vulkan or Direct3D 12) in a rendercanvas (glfw)
+window, with openoesis-gui's shaders (`lib/shaders/preview.wgsl`, `pbr_env.wgsl`): 4x
+multisampling, meshes skinned in the vertex shader, BC1-3 textures uploaded as they are where
+the GPU has them. `--screenshot` renders offscreen without opening a window; its images match
+openoesis-gui's `--screenshot` (exposure 1) to within a few pixels.
 
     noesis --screenshot out.png model.pmx       # render one frame, save it, quit
     noesis --background 0.2,0.2,0.2 model.pmx   # background colour (default black)
