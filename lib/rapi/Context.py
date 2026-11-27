@@ -80,7 +80,22 @@ class Context:
         self.transform = None  # (3x3 rotation/scale, translation) numpy arrays
         self.transformed = {}  # (buffer id, kind) -> transformed copy, for the current transform
         self.imm = None  # immediate-mode state (rapi/rpgimm.py)
+        # the engine's string tables (rpgSetMaterial/rpgSetLightmap share one, rpgSetName has its
+        # own; case-insensitive, first spelling kept): rpgOptimize sorts meshes in their order
+        self.materialTable = []
+        self.nameTable = []
         self.clearBuffers()
+
+    @staticmethod
+    def register(table, name):
+        if name is not None and not any(t.lower() == name.lower() for t in table):
+            table.append(name)
+
+    @staticmethod
+    def tableIndex(table, name):
+        if name is None:
+            return -1
+        return next((i for i, t in enumerate(table) if t.lower() == name.lower()), -1)
 
     def commit(self, faceBuffer, type, numIdx, shape, usePlotMap):
         self.commitArrays({

@@ -375,7 +375,7 @@ def rpgGetVertexCount():
     logNotImplementedMethod('rpgGetVertexCount', locals())
 
 def rpgOptimize():
-    logNotImplementedMethod('rpgOptimize', locals())
+    rapi.rpgeo.optimize(this.context)
 
 def rpgReset():
     logNotImplementedMethod('rpgReset', locals())
@@ -391,15 +391,18 @@ def rpgSetEndian(bigEndian):
 
 def rpgSetLightmap(name):
     this.context.lightMap = name
+    Context.register(this.context.materialTable, name)
 
 def rpgSetMaterial(material):
     this.context.material = material
+    Context.register(this.context.materialTable, material)
 
 def rpgSetMorphBase(*args):
     logNotImplementedMethod('rpgSetMorphBase', locals())
 
 def rpgSetName(name):
     this.context.name = name
+    Context.register(this.context.nameTable, name)
 
 def rpgSetOption(key, value):
     logNotImplementedMethod('rpgSetOption', locals())

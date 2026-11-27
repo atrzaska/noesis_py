@@ -1,7 +1,7 @@
-"""rpgeo processing passes: rpgFlatNormals (rapi/rpgeo.py), and commits without index data. The
-first cases are ported from openoesis' tests/test_rpgeo_state.py and test_rpgeo_commit.py; the
-rest check the engine behaviour openoesis ports (rpgeo_ops.rs: noesis.dll 180004d20 with
-SMNRMPARM flag 1) on noesis_py's per-commit meshes."""
+"""rpgeo processing passes: rpgFlatNormals and rpgOptimize (rapi/rpgeo.py), and commits without
+index data. The first cases are ported from openoesis' tests/test_rpgeo_state.py and
+test_rpgeo_commit.py; the rest check the engine behaviour openoesis ports (rpgeo_ops.rs:
+noesis.dll 180004d20 with SMNRMPARM flag 1, 18000d6d0) on noesis_py's per-commit meshes."""
 import struct
 
 import numpy as np
@@ -137,3 +137,145 @@ def test_flat_normals_of_strips(rpg):
     commit([0, 1, 2, 3], noesis.RPGEO_TRIANGLE_STRIP)
     rapi.rpgFlatNormals()
     assert vecs(mesh0().normals) == [(0, 0, 1)] * 4
+
+
+# --- rpgOptimize ---
+
+def test_optimize_welds_duplicates(rpg):
+    # without the plot map, as unwelded corners
+    rapi.rpgBindPositionBuffer(floats(0, 0, 0, 1, 0, 0, 0, 1, 0, 0, 1, 0, 1, 0, 0, 1, 1, 0), noesis.RPGEODATA_FLOAT, 12)
+    rapi.rpgCommitTriangles(None, noesis.RPGEODATA_USHORT, 6, noesis.RPGEO_TRIANGLE)
+    rapi.rpgOptimize()
+    m = mesh0()
+    assert len(m.positions) == 4
+    assert positionsOfTris(m) == [((0, 0, 0), (1, 0, 0), (0, 1, 0)), ((0, 1, 0), (1, 0, 0), (1, 1, 0))]
+    assert (m.shape, m.type) == (noesis.RPGEO_TRIANGLE, noesis.RPGEODATA_UINT)
+
+
+def test_optimize_sorts_by_material(rpg):
+    bindQuad()
+    for mat, tri in [("b", [0, 1, 2]), ("a", [1, 3, 2]), ("b", [2, 1, 3])]:
+        rapi.rpgSetMaterial(mat)
+        commit(tri)
+    assert [m.matName for m in meshes()] == ["b", "a", "b"]
+    rapi.rpgOptimize()
+    # grouped in material table order (b was registered first)
+    assert [m.matName for m in meshes()] == ["b", "a"]
+    b = meshes()[0]
+    assert positionsOfTris(b) == [((0, 0, 0), (1, 0, 0), (0, 1, 0)), ((0, 1, 0), (1, 0, 0), (1, 1, 0))]
+
+
+def test_optimize_material_table_is_case_insensitive(rpg):
+    bindQuad()
+    for mat in ("B", "a", "b"):
+        rapi.rpgSetMaterial(mat)
+        commit([0, 1, 2])
+    rapi.rpgOptimize()
+    # "b" is the table's "B": one class (the mesh takes the first commit's spelling)
+    assert [(m.matName, len(tris(m))) for m in meshes()] == [("B", 2), ("a", 1)]
+
+
+def test_optimize_keeps_names_apart(rpg):
+    bindQuad()
+    for name in ("x", "y", "x"):
+        rapi.rpgSetName(name)
+        commit([0, 1, 2])
+    rapi.rpgOptimize()
+    # equal vertices merge within a class only: a repeated triangle collapses to the same
+    # vertices but stays (Noesis keeps duplicate triangles)
+    assert [(m.name, len(m.positions), len(tris(m))) for m in meshes()] == [("x", 3, 2), ("y", 3, 1)]
+
+
+def test_optimize_welds_only_vertices_equal_in_every_attribute(rpg):
+    bindQuad()
+    rapi.rpgBindUV1Buffer(floats(0, 0, 1, 0, 0, 1, 1, 1), noesis.RPGEODATA_FLOAT, 8)
+    commit([0, 1, 2])
+    rapi.rpgBindUV1Buffer(floats(0, 0, 1, 0, 0, 0.5, 1, 1), noesis.RPGEODATA_FLOAT, 8)
+    commit([2, 1, 3])
+    rapi.rpgOptimize()
+    m = mesh0()
+    # vertex 1 merges (same uv); vertex 2 has another uv in the second commit
+    assert len(m.positions) == 5
+    assert vecs(m.uvs) == [(0, 0), (1, 0), (0, 1), (0, 0.5), (1, 1)]
+    assert tris(m) == [(0, 1, 2), (3, 1, 4)]
+
+
+def test_optimize_negative_zero_and_nan(rpg):
+    rapi.rpgBindPositionBuffer(floats(0, 0, 0, 1, 0, 0, 0, 1, 0, -0.0, 0, 0, float("nan"), 5, 5, float("nan"), 5, 5),
+                               noesis.RPGEODATA_FLOAT, 12)
+    commit([0, 1, 2, 3, 1, 2, 4, 1, 2, 5, 1, 2])
+    rapi.rpgOptimize()
+    m = mesh0()
+    # -0 matches 0; a NaN vertex matches nothing, not even an identical one
+    assert len(m.positions) == 5
+    assert tris(m) == [(0, 1, 2), (0, 1, 2), (3, 1, 2), (4, 1, 2)]
+
+
+def test_optimize_drops_degenerate_triangles(rpg):
+    rapi.rpgBindPositionBuffer(floats(0, 0, 0, 1, 0, 0, 0, 1, 0, 0, 0, 0, 5, 5, 5), noesis.RPGEODATA_FLOAT, 12)
+    # (0, 0, 1): a repeated corner; (0, 3, 4): corners 0 and 3 weld; (0, 1, 2) stays
+    commit([0, 0, 1, 0, 3, 4, 0, 1, 2])
+    rapi.rpgOptimize()
+    m = mesh0()
+    assert positionsOfTris(m) == [((0, 0, 0), (1, 0, 0), (0, 1, 0))]
+    # vertex 4 was added by the dropped triangle and stays in the pool, as in the engine
+    assert vecs(m.positions) == [(0, 0, 0), (5, 5, 5), (1, 0, 0), (0, 1, 0)]
+
+
+def test_optimize_sorts_triangles_by_highest_corner(rpg):
+    rapi.rpgBindPositionBuffer(floats(*range(18)), noesis.RPGEODATA_FLOAT, 12)
+    commit([3, 4, 5, 0, 1, 2])
+    rapi.rpgOptimize()
+    # the pool takes the first triangle's corners first; then sorted by highest corner
+    assert tris(mesh0()) == [(0, 1, 2), (3, 4, 5)]
+    assert vecs(mesh0().positions)[0] == (9, 10, 11)
+
+
+def test_optimize_keeps_attributes_and_bone_maps(rpg):
+    bindQuad()
+    rapi.rpgBindColorBuffer(bytes([255, 0, 0, 255] * 4), noesis.RPGEODATA_UBYTE, 4, 4)
+    rapi.rpgBindBoneIndexBuffer(bytes([0, 1, 1, 0]), noesis.RPGEODATA_UBYTE, 1, 1)
+    rapi.rpgBindBoneWeightBuffer(bytes([255] * 4), noesis.RPGEODATA_UBYTE, 1, 1)
+    rapi.rpgSetBoneMap([5, 6])
+    commit([0, 1, 2])
+    rapi.rpgSetBoneMap([7, 8])
+    commit([0, 1, 2])
+    rapi.rpgOptimize()
+    a, b = meshes()
+    # local bone indices: meshes with other bone maps are not merged
+    assert (a.boneMap, b.boneMap) == ([5, 6], [7, 8])
+    assert model.meshArrays(a)["boneIndices"].tolist() == [[5], [6], [6]]
+    assert model.meshArrays(b)["boneIndices"].tolist() == [[7], [8], [8]]
+    assert vecs(a.colors) == [(1, 0, 0, 1)] * 3
+
+
+def test_optimize_index_limit():
+    # 20000 separate triangles, then one joining vertex 0 to two new ones: its corners would
+    # span 60000 pool positions, so it gets three fresh copies
+    rapi.rpgCreateContext()
+    n = 60002
+    pos = np.arange(n * 3, dtype=np.float32)
+    rapi.rpgBindPositionBuffer(pos.tobytes(), noesis.RPGEODATA_FLOAT, 12)
+    idx = np.concatenate([np.arange(60000), [0, 60000, 60001]]).astype("<u4")
+    rapi.rpgCommitTriangles(idx.tobytes(), noesis.RPGEODATA_UINT, len(idx), noesis.RPGEO_TRIANGLE, 1)
+    rapi.rpgOptimize()
+    from rapi.Context import meshArray
+    m = mesh0()
+    p = meshArray(m, "positions")
+    t = meshArray(m, "indices").reshape(-1, 3)
+    assert len(p) == 60005  # 60000 and 60001 stay in the pool, unused
+    assert t[-1].tolist() == [60002, 60003, 60004]
+    np.testing.assert_array_equal(p[[60002, 60003, 60004]], pos.reshape(-1, 3)[[0, 60000, 60001]])
+
+
+def test_optimize_after_flat_normals_welds_per_face(rpg):
+    # what STL/3MF readers do: unwelded corners, flat normals, then rpgOptimize
+    corners = np.array([[0, 0, 0], [1, 0, 0], [0, 1, 0], [0, 1, 0], [1, 0, 0], [1, 1, 0],
+                        [0, 0, 0], [0, 1, 0], [0, 0, 1]], np.float32)
+    rapi.rpgBindPositionBuffer(corners.tobytes(), noesis.RPGEODATA_FLOAT, 12)
+    rapi.rpgCommitTriangles(None, noesis.RPGEODATA_INT, 9, noesis.RPGEO_TRIANGLE)
+    rapi.rpgFlatNormals()
+    rapi.rpgOptimize()
+    m = mesh0()
+    # the quad's two triangles share an edge; the third face has another normal
+    assert len(m.positions) == 7
