@@ -17,6 +17,8 @@ from rapi.imageops import (imageDecodeRaw, imageDecodeDXT, imageDecodeRawPal, im
 from rapi.decomp import (decompInflate, getInflatedSize, compressDeflate, decompLZMA, decompLZ4,
     decompLZO, decompPRS, getPRSSize, decompLZNT1, getLZNT1Size, decompLZS01)
 from rapi.Context import Context
+from rapi.crypto import decryptAES, encryptAES
+from rapi.audio import decodeADPCMBlock, decodeXboxADPCMBlock
 from rapi.splines import splineToMeshBuffers
 from rapi.mathfn import swapEndianArray, beckmannToBlinnPhong, blinnPhongToBeckmann
 from rapi.host import (getInputName, getOutputName, getLastCheckedName, checkFileExt,
@@ -73,9 +75,6 @@ def dataToFloatList(*args):
 def dataToIntList(data, size, rpgeodataType, endianess):
     logNotImplementedMethod('dataToIntList', locals())
 
-def decodeADPCMBlock(data, bitsPerSample, numSamplesToDecode, lshift, filter, filterTable0, filterTable1, listOf2PreviousSamples, bitOffset, bitStride, sampleScale):
-    logNotImplementedMethod('decodeADPCMBlock', locals())
-
 def decodeNormals32(normals, stride, xBits, yBits, zBits, endianness):
     logNotImplementedMethod('decodeNormals32', locals())
 
@@ -105,9 +104,6 @@ def decompressEdgeIndices(*args):
 
 def decompXMemLZX(*args):
     logNotImplementedMethod('decompXMemLZX', locals())
-
-def decryptAES(data, key):
-    logNotImplementedMethod('decryptAES', locals())
 
 def getLZHMeltSize(*args):
     logNotImplementedMethod('getLZHMeltSize', locals())
