@@ -72,9 +72,9 @@ resolved because `lib/` is the working dir when `bin/noesis` runs.
   (a `BytesIO`-backed bitstream used by `NoeBitStream`). `AllocType.py`, `Handler.py`, `NoeModule.py`
   are supporting classes.
 - **`lib/rapi/`** — the `rapi` module. Runtime-context API; **only valid during plugin load/handler
-  callbacks**. `Context.py` accumulates vertex/normal/uv/etc. buffers and `commit(...)` turns them
-  into a `NoeMesh`. Tracks `lastCheckedName` (the file being loaded) used for resolving relative
-  texture paths.
+  callbacks**. rpgeo (model building) is ported from openoesis' engine-matched rpgeo: see "rpgeo"
+  below. Tracks `lastCheckedName` (the file being loaded) used for resolving relative texture
+  paths.
 - **`lib/inc_noesis.py`** — the `inc_noesis` module plugins do `from inc_noesis import *`. Pure-Python
   wrappers/classes: `NoeBitStream`/`NoeUnpacker` (binary reading), `NoeVec3`/`NoeVec4`/`NoeMat43`
   math types, and the scene model types `NoeMesh`, `NoeModel`, `NoeModelMaterials`. **Do not modify
@@ -83,9 +83,7 @@ resolved because `lib/` is the working dir when `bin/noesis` runs.
 
 Host functions live in `lib/noesis/host.py` (registration with int handles, options, tools,
 prompts, paths) and `lib/rapi/host.py` (file names, paired files, textures, archives, audio, tool
-global data); `lib/rapi/rpgimm.py` (imm*, committed through `Context.commitArrays`) and
-`lib/rapi/rpgeo.py` (rpgFlatNormals, rpgOptimize over the committed meshes) port openoesis'
-engine-matched rpgeo; `lib/rapi/bones.py`/`anim.py` port multiplyBones/createBoneMap/getFlatWeights/
+global data); `lib/rapi/bones.py`/`anim.py` port multiplyBones/createBoneMap/getFlatWeights/
 mergeKeyFramedFloats from the engine. `lib/util/textures.py` loads/saves textures through the
 registered image handlers, else built-in readers (PNG/JPEG/BMP/TGA/GIF via pygame, DDS) and
 writers (PNG, TGA, BMP, DDS).
@@ -98,6 +96,26 @@ NoesisPython's RuntimeError messages; `lib/noesis/splines.py` has the glyph spli
 
 `lib/util/` holds non-API helpers, notably `logNotImplementedMethod(name, args)` which prints only
 when `DEBUG=true` — every stub calls it so you can see what a given plugin actually needs.
+
+### rpgeo (`lib/rapi/Context.py`, `rpgbuild.py`, `rpgeo.py`, `rpgimm.py`, `tristrip.py`)
+Ported from openoesis (`crates/openoesis-core/src/rpgeo*.rs`, `tristrip.rs`, the
+`openoesis-python` rpgeo/imm bindings), which match noesis.dll and NoesisPython.dll; tests are
+openoesis' (`tests/test_rpgeo_*.py`, `test_model_construct.py`, `test_imm.py`, `test_tristrip.py`).
+- `Context.py`: the context (`rpgContext`): state (name/material tables, bone map, transform,
+  scale/bias, options, strip ender, morph frames), binds (the plugin's buffer, decoded at commit
+  with the endianness then) and the commit: each rpgCommitTriangles / immEnd adds a `Piece` to the
+  vertex pool (the vertices it uses via the plot map, rpgDataToFloat-converted, weights
+  normalized as the engine, bone map applied, transforms, the current morph set) with its
+  triangles from the engine's GenerateTriList.
+- `rpgbuild.py`: rpgConstructModel: swap handedness / fix windings, grouping of consecutive
+  triangles by name/material/lightmap/layout within the index limit, snap tangent w, the
+  backward winding, duplicate names; the NoeMesh objects and their lazy lists.
+- `rpgeo.py`: the passes (smooth/flat normals, tangents, unify binormals, plane-space uvs,
+  optimize with the CRT qsort order, the AndSort sort, skinning); `rpgimm.py`: imm*;
+  `tristrip.py`: createTriStrip (NvTriStrip).
+- RPGOPT_TRIWINDBACKWARD is applied at construction (triangles written (c, b, a)); a backward
+  wound model is CCW-front as Noesis builds it. RPGOPT_GEOTWOSIDEDPRV sets `mesh.twoSided` (not a
+  NoeMesh attribute; the viewer reads it).
 
 ### Load → render flow
 1. `NoesisApplication.run()` discovers plugins in `lib/noesis_plugins/` (gitignored, your own or
@@ -115,8 +133,8 @@ when `DEBUG=true` — every stub calls it so you can see what a given plugin act
    before the plugin runs and keeps what the load left (one-shots consumed) as the file's
    `NoesisPreviewOptions.PreviewOptions` in a `NoesisViewer.PreviewFile`.
 4. `lib/NoesisViewer.py` opens a pygame + PyOpenGL window and builds a `lib/NoesisLoader.py` per
-   model: numpy vertex arrays per mesh (strips triangulated, bone indices mapped through the mesh's
-   bone map, only the vertices the triangles use), drawn with `glDrawElements`.
+   model: numpy vertex arrays per mesh (`rapi.Context.meshArray`: an rpgeo mesh's arrays, or a
+   plugin-built mesh's lists converted), drawn with `glDrawElements`.
    `lib/NoesisAnimator.py` evaluates `NoeKeyFramedAnim` (quat/translation/scale keys; key time in
    seconds at `frameRate`, frames counted from the first key as the engine does) and `NoeAnim`
    (frame-major local matrices) into skinning matrices; meshes are CPU-skinned each frame. Noesis
@@ -133,9 +151,8 @@ when `DEBUG=true` — every stub calls it so you can see what a given plugin act
 Like Noesis' export: the file is loaded with the plugins, then written with the first
 `writeModel` handler for the output extension (else a `writeAnim` handler gets the models'
 animations; image files go through `writeRGBA` handlers or the built-in image writers). The
-writer gets a copy of the model whose rpgeo meshes are translated to what Noesis builds
-(`openoesis/model.py` `exportMesh`: triangles, only the used vertices, NoeVec3/NoeVertWeight
-lists with model bone indices). Before that the models' textures are written next to the output
+writer gets the model as loaded (rpgeo meshes already are what Noesis builds; default
+materials get an empty texture list, `openoesis/model.py` `exportModel`). Before that the models' textures are written next to the output
 (`openoesis/texexport.py`, Noesis' -notex/-texexidx/-texexcnt/-imgoutex/-fulltexpath/
 -forcedeppath rules), and after it one line reports what the format couldn't hold
 (`openoesis/exportreport.py`). `lib/openoesis/` is a compatibility package for plugins written
@@ -151,28 +168,25 @@ loader/viewer.
 
 ## Conventions & gotchas
 - **Python 3.** Note that `noesis`/`rapi` rely heavily on `map()`/`filter()` — remember these now
-  return lazy iterators, so several call sites wrap them in `list(...)` (e.g. `unpackBuffer` in
-  `lib/rapi/__init__.py`) where the result is indexed or reused. Watch for iterator-exhaustion bugs
+  return lazy iterators, so several call sites wrap them in `list(...)` where the result is
+  indexed or reused. Watch for iterator-exhaustion bugs
   when porting old plugin code. Intra-package imports are absolute (`import rapi.pvr`,
   `from rapi.Context import Context`), not implicit-relative.
 - Compatibility trumps cleanliness: preserve exact function names, argument order, and class
   attributes in `noesis`/`rapi`/`inc_noesis` even when reimplementing. Prefer implementing a stub
   over changing its signature. Known signature gaps are noted in `TODO`.
-- Bound vertex buffers stay numpy arrays (`rapi.unpackBuffer`). Committed meshes keep them and a
-  `NoeMesh.__getattr__` hook (installed from `rapi/Context.py`; `inc_noesis.py` is unchanged)
-  builds the usual lists of tuples only when a plugin reads `mesh.positions` etc.; the viewer reads
-  the arrays with `rapi.Context.meshArray`. Plugin-side parsing through `NoeBitStream` is still
-  pure Python and is what's slow now.
-- Strips restart on `0xFFFF` / `0xFFFFFFFF` in the loader; `rpgSetStripEnder` is still a stub
-  (`TODO`).
+- rpgeo is numpy throughout; never build per-vertex Python objects on the load path.
+  rpgConstructModel meshes keep numpy arrays (`mesh.__dict__["_rapiArrays"]`) and a
+  `NoeMesh.__getattr__` hook (installed from `rapi/rpgbuild.py`; `inc_noesis.py` is unchanged)
+  builds the official lists (NoeVec3, NoeVec4, NoeVertWeight, NoeMat43 tangents,
+  NoeMorphFrame, NoeUserStream) only when a plugin reads `mesh.positions` etc.; the viewer
+  (`rapi.Context.meshArray`) and writers (`openoesis.model.meshArrays`) read the arrays.
+  Plugin-side parsing through `NoeBitStream` is still pure Python and is what's slow now.
 - The PyOpenGL patch in `patches/` fixes a compressed-texture call (`ArrayType` → `ArrayDatatype`)
   and is applied by `setup`; a fresh `pip/` needs it re-applied.
 
 ## Not implemented
-Many `noesis`/`rapi` functions are still stubs that just call `logNotImplementedMethod`. rpgeo
-model building is simplified (no morphs, rpgSetOption, smooth normals, tangents; usePlotMap
-is not modelled);
-export works on top of it (exporter.py translates meshes for writers). The viewer has Noesis'
-fixed-function path only (no per-pixel/PBR shaders), and many texture formats are absent (cube
+Many `noesis`/`rapi` functions are still stubs that just call `logNotImplementedMethod`. The
+viewer has Noesis' fixed-function path only (no per-pixel/PBR shaders), and many texture formats are absent (cube
 maps are skipped in the viewer).
 Consult `TODO` and a `DEBUG=true` run before assuming an API function does real work.

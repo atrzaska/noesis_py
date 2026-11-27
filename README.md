@@ -48,6 +48,17 @@ BSP, ...) and, ported from openoesis:
     noesis model.pmx -o model.3mf          # convert
     noesis model.3mf -o model.stl
 
+# Model building (rpgeo)
+
+`rapi.rpg*` / `imm*` build models as Noesis does (ported from openoesis, which matches the
+engine): the vertex pool and commit (plot map, strip enders, every primitive type triangulated
+as the engine, rpgDataToFloat conversions, weights and bone maps, transforms and scale/bias),
+rpgSetOption (big endian, backward winding, swap handedness, fix windings, tangent options,
+two-sided preview, relative morphs, no index limit), morph frames, tangents, uv sets, user data,
+rpgSmoothNormals/FlatNormals/SmoothTangents/UnifyBinormals/CreatePlaneSpaceUVs/Optimize,
+rpgSkinPreconstructedVertsToBones, rpgConstructModel(AndSort) and createTriStrip. Meshes keep
+numpy arrays; the NoeVec3/NoeVertWeight/... lists are built when a plugin reads them.
+
 # Preview
 
 The viewer draws models the way Noesis' GL renderer does with its fixed-function path: the
@@ -66,8 +77,7 @@ Differences from Noesis:
   openoesis), but non-diffuse maps are not drawn, so only diffuse textures are loaded;
 - several files load into one scene; the camera takes the first file's `setAngOfs` /
   `swapHandedness`;
-- `RPGOPT_GEOTWOSIDEDPRV` needs the rpgeo option to reach the mesh (a `twoSided` mesh
-  attribute); morphs are not played.
+- morphs (NoeMesh.morphList) are not played.
 
     noesis --screenshot out.png model.pmx       # render one frame, save it, quit
     noesis --background 0.2,0.2,0.2 model.pmx   # background colour (default black)
@@ -116,12 +126,9 @@ To view a list of not implemented methods please run (`ag` program is required):
 
 # Not implemented features
 
-- morphs
-- rpgeo options (rpgSetOption), smooth normals, immediate-mode user data and morph indices
+- morph playback in the preview (meshes have their morph frames)
 - noesis tools menu (tools register, but there is no UI to run them)
 - full pvr support
-- tangents
-- user data buffer
 
 
 # Configuration
