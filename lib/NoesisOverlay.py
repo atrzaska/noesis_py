@@ -1,14 +1,69 @@
 """The preview's text overlays, as openoesis-gui's (crates/openoesis-app/src/app.rs): the key
-feedback in the top-left corner (paint_flash), plus the text drawing it shares with the help
-icon (pygame fonts blitted with glDrawPixels in a window-pixel ortho pass).
+feedback in the top-left corner (paint_flash) and the newest log lines in the bottom-left
+corner (paint_recent_log), plus the text drawing they share with the help icon (pygame fonts
+blitted with glDrawPixels in a window-pixel ortho pass).
 
-The pure logic (Flash) has no GL or pygame dependency; times are time.monotonic() seconds."""
+The pure logic (RecentLog, Flash, wrapLine) has no GL or pygame dependency; times are
+time.monotonic() seconds."""
+import sys
 import time
 from contextlib import contextmanager
 
 
 def now():
     return time.monotonic()
+
+
+class RecentLog:
+    """The log lines (text, error, when last written to), as openoesis' Log: text is split
+    into lines, a line without its newline yet stays open and later text of the same kind
+    (output / error) is appended to it (and renews its time)."""
+
+    #: lines kept (only the newest MAX_LINES are shown)
+    LIMIT = 200
+    #: shown for SHOW seconds after the line was written, fading over the last FADE seconds
+    SHOW = 5.0
+    FADE = 1.0
+    MAX_LINES = 8
+
+    def __init__(self):
+        self.lines = []
+        self.openLine = False
+
+    def push(self, text, error=False, at=None):
+        at = now() if at is None else at
+        for i, part in enumerate(text.split("\n")):
+            if i > 0:
+                self.openLine = False
+            if not part:
+                continue
+            last = self.lines[-1] if self.lines else None
+            if last is not None and self.openLine and last[1] == error:
+                self.lines[-1] = (last[0] + part, error, at)
+            else:
+                self.lines.append((part, error, at))
+            self.openLine = True
+        if text.endswith("\n"):
+            self.openLine = False
+        del self.lines[:-self.LIMIT]
+
+    def renew(self, at=None):
+        """Show the lines written so far from `at` on (the window opens after the files were
+        loaded; their messages show for SHOW seconds from then)."""
+        at = now() if at is None else at
+        self.lines = [(text, error, at) for text, error, _ in self.lines]
+
+    def visible(self, at=None):
+        """(text, error, alpha) of the lines shown at `at`, oldest first (newest at the
+        bottom): the newest MAX_LINES still younger than SHOW."""
+        at = now() if at is None else at
+        shown = []
+        for text, error, written in reversed(self.lines[-self.MAX_LINES:]):
+            age = at - written
+            if age >= self.SHOW:
+                break
+            shown.append((text, error, min((self.SHOW - age) / self.FADE, 1.0)))
+        return shown[::-1]
 
 
 class Flash:
@@ -35,6 +90,61 @@ class Flash:
             self.text = None
             return None
         return self.text, min((self.SHOW - age) / self.FADE, 1.0)
+
+
+def wrapLine(text, width):
+    """`text` in rows of at most `width` characters (a monospaced font), breaking after the
+    last space that fits, else mid-word. Tabs become spaces, other control characters are
+    dropped (pygame can't render them)."""
+    text = "".join(c for c in text.replace("\t", "    ") if c >= " ")
+    width = max(int(width), 1)
+    rows = []
+    while len(text) > width:
+        cut = text.rfind(" ", 0, width + 1)
+        if cut <= 0:
+            rows.append(text[:width])
+            text = text[width:]
+        else:
+            rows.append(text[:cut])
+            text = text[cut + 1:]
+    rows.append(text)
+    return rows
+
+
+class Tee:
+    """sys.stdout / sys.stderr replacement: everything is written to the original stream as
+    before and goes to the log for the overlay too."""
+
+    def __init__(self, stream, log, error):
+        self.stream = stream
+        self.log = log
+        self.error = error
+
+    def write(self, text):
+        n = self.stream.write(text)
+        try:
+            self.log.push(str(text), self.error)
+        except Exception:
+            pass
+        return n
+
+    def flush(self):
+        self.stream.flush()
+
+    def __getattr__(self, name):
+        return getattr(self.stream, name)
+
+
+#: what plugins and the viewer print, for the log overlay (captureOutput)
+log = RecentLog()
+
+
+def captureOutput():
+    """Tee sys.stdout and sys.stderr into `log` (once)."""
+    if not isinstance(sys.stdout, Tee):
+        sys.stdout = Tee(sys.stdout, log, False)
+    if not isinstance(sys.stderr, Tee):
+        sys.stderr = Tee(sys.stderr, log, True)
 
 
 # --- drawing ---------------------------------------------------------------------------------
@@ -123,11 +233,15 @@ def orthoPass(size):
 
 class Overlays:
     """Draws the flash message (top-left: white, 16 px proportional, on a black box at 140/255
-    alpha), fading out. Sizes in window pixels times `scale`."""
+    alpha) and the recent log lines (bottom-left: 12 px monospace, errors red), each fading
+    out. Sizes in window pixels times `scale`."""
 
-    def __init__(self, scale=1, flash=None):
+    MONOSPACE = "menlo,dejavusansmono,consolas,couriernew,monospace"
+
+    def __init__(self, scale=1, flash=None, recent=None):
         self.scale = scale
         self.flash = flash if flash is not None else Flash()
+        self.log = recent if recent is not None else log
         self.text = Text()
         self._fonts = None
 
@@ -135,17 +249,22 @@ class Overlays:
         if self._fonts is None:
             import pygame
             pygame.font.init()
+            mono = pygame.font.match_font(self.MONOSPACE)
             # pygame's default font at 22 is about egui's 16 px proportional
-            self._fonts = (pygame.font.Font(None, 22 * self.scale),)
+            self._fonts = (pygame.font.Font(None, 22 * self.scale), pygame.font.Font(mono, 12 * self.scale))
         return self._fonts
 
     def draw(self, size, at=None):
         at = now() if at is None else at
         flash = self.flash.current(at)
-        if flash is None:
+        lines = self.log.visible(at)
+        if flash is None and not lines:
             return
         with orthoPass(size):
-            self.drawFlash(size, *flash)
+            if flash is not None:
+                self.drawFlash(size, *flash)
+            if lines:
+                self.drawLog(size, lines)
 
     def drawFlash(self, size, text, alpha):
         s = self.scale
@@ -153,6 +272,25 @@ class Overlays:
         x, y = 16 * s, 12 * s
         rect(x - 8 * s, y - 4 * s, x + w + 8 * s, y + h + 4 * s, (0.0, 0.0, 0.0, 140 / 255.0 * alpha))
         self.text.blit(data, w, h, x, y, size, alpha)
+
+    def drawLog(self, size, lines):
+        s = self.scale
+        font = self.fonts()[1]
+        charW = max(font.size("M")[0], 1)
+        rowH = font.get_linesize()
+        y = size[1] - 12 * s
+        x = 16 * s
+        for text, error, alpha in reversed(lines):
+            colour = (255, 120, 120) if error else (230, 230, 230)
+            rows = wrapLine(text, (size[0] - 48 * s) // charW)
+            height = rowH * len(rows)
+            y -= height + 4 * s
+            width = max(font.size(r)[0] for r in rows)
+            rect(x - 6 * s, y - 2 * s, x + width + 6 * s, y + height + 2 * s, (0.0, 0.0, 0.0, 140 / 255.0 * alpha))
+            for i, row in enumerate(rows):
+                if row:
+                    data, (w, h) = self.text.render(font, row, colour)
+                    self.text.blit(data, w, h, x, y + i * rowH, size, alpha)
 
 
 # --- the playback keys' feedback (openoesis-gui's flash texts) --------------------------------

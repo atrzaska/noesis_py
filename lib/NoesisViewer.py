@@ -380,10 +380,14 @@ class NoesisViewer:
         self.setupGL()
         self.load()
         if not self.screenshot:
-            print(HELP)
+            # to the console only, not the log overlay
+            out = getattr(sys.stdout, "stream", sys.stdout)
+            out.write(HELP + "\n")
         self.update(0.0)
         self.makeCamera()
         self.caption()
+        # what was printed while loading shows from the first frame on
+        NoesisOverlay.log.renew()
 
         clock = pygame.time.Clock()
         rotate = move = False

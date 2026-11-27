@@ -137,6 +137,9 @@ class NoesisApplication:
         if output is not None:
             return self.convert(files, output)
 
+        # what plugins and the viewer print shows in the preview too (the log overlay)
+        import NoesisOverlay
+        NoesisOverlay.captureOutput()
         for file in files:
             self.loadFile(file)
 
