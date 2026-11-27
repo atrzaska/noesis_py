@@ -14,6 +14,25 @@ from NoesisViewer import NoesisViewer
 PLUGIN_DIRS = ["noesis_plugins", "plugins"]
 
 
+USAGE = """Usage: noesis [--screenshot OUT.png] <file1> <file2> ...
+  --screenshot OUT.png  render one frame, save it and quit"""
+
+
+def parseArgs(args):
+    """(files, viewer options) from the command line."""
+    files, options = [], {}
+    i = 0
+    while i < len(args):
+        arg = args[i]
+        if arg == "--screenshot" and i + 1 < len(args):
+            options["screenshot"] = args[i + 1]
+            i += 2
+            continue
+        files.append(arg)
+        i += 1
+    return files, options
+
+
 class NoesisApplication:
     def __init__(self):
         self.models = []
@@ -22,16 +41,15 @@ class NoesisApplication:
         for plugin in self.plugins():
             plugin.registerNoesisTypes()
 
-        if (len(sys.argv) == 1):
-            print("Usage: noesis <file1> <file2> ...")
+        files, options = parseArgs(sys.argv[1:])
+        if not files:
+            print(USAGE)
             return
-
-        files = sys.argv[1:len(sys.argv)]
 
         for file in files:
             self.loadFile(file)
 
-        NoesisViewer(self.models).call()
+        NoesisViewer(self.models, **options).call()
 
     # private
 

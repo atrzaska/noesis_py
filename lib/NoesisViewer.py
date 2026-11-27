@@ -22,9 +22,20 @@ HELP = """Controls:
   esc              quit"""
 
 
+def saveScreenshot(path, width, height):
+    """The frame just drawn (back buffer) as an image file (PNG/BMP/TGA/JPEG by extension)."""
+    glPixelStorei(GL_PACK_ALIGNMENT, 1)
+    glReadBuffer(GL_BACK)
+    data = glReadPixels(0, 0, width, height, GL_RGB, GL_UNSIGNED_BYTE)
+    surface = pygame.image.frombytes(bytes(data), (width, height), "RGB", True)
+    pygame.image.save(surface, path)
+    print("Saved " + path)
+
+
 class NoesisViewer:
-    def __init__(self, models):
+    def __init__(self, models, screenshot=None):
         self.models = models
+        self.screenshot = screenshot
         self.toon = False  # True = unlit (flat colour)
         self.loaders = []
 
@@ -152,4 +163,7 @@ class NoesisViewer:
             glTranslate(-cx, -cy, 0)
             for loader in self.loaders:
                 loader.draw()
+            if self.screenshot:
+                saveScreenshot(self.screenshot, width, height)
+                return
             pygame.display.flip()
