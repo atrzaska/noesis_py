@@ -353,7 +353,7 @@ def optimize(context):
     """rpgOptimize (noesis.dll 18000d6d0). Triangles are taken in pool order; triangles with a
     repeated corner are dropped; each corner is merged with the first earlier vertex that is
     equal in every attribute (of a piece of the same class), else appended to the new pool;
-    triangles whose merged corners coincide are dropped; when a triangle's corners would span
+    triangles whose merged corners coincide are dropped (their merged corners stay in the pool); when a triangle's corners would span
     the index limit (60000, 0x10002 with RPGOPT_NOINDEXLIMIT) it gets three fresh copies
     instead. Vertices no triangle reached are dropped. If nothing is left (or a triangle still
     spans the limit) the context is left untouched. Otherwise the triangles are sorted (see
@@ -505,6 +505,19 @@ def sortAndRegroup(pieces, classes, poolPiece, poolVert, tris, triSource):
         template = pieces[poolPiece[verts[0]]]
         piece = gather(pieces, template, poolPiece[verts], poolVert[verts])
         piece.triangles = local[tris[triClass == cid]]
+        piece.poolIndex = verts
+        out.append(piece)
+    # a class whose triangles all merged degenerate keeps its pool vertices (the engine rebuilds
+    # the pool from every merged corner, so rpgGetVertexCount counts them): a piece without
+    # triangles, after the others
+    done = set(triClass.tolist())
+    _, firstPool = np.unique(poolClass, return_index=True)
+    for cid in poolClass[np.sort(firstPool)].tolist():
+        if cid < 0 or cid in done:
+            continue
+        verts = np.nonzero(poolClass == cid)[0]
+        piece = gather(pieces, pieces[poolPiece[verts[0]]], poolPiece[verts], poolVert[verts])
+        piece.triangles = np.zeros((0, 3), np.int64)
         piece.poolIndex = verts
         out.append(piece)
     return out

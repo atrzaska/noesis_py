@@ -283,8 +283,12 @@ def test_optimize_pool_keeps_vertices_of_dropped_triangles(rpg):
     rapi.rpgSetMaterial("b")
     commit([3, 4, 5])
     rapi.rpgOptimize()
-    (piece,) = rapi.this.context.pieces
+    # a's merged corners stay in the pool (the engine rebuilds it from every merged corner):
+    # a piece without triangles after b's
+    piece, rest = rapi.this.context.pieces
     assert piece.poolIndex.tolist() == [2, 3, 4]
+    assert rest.material == "a" and rest.poolIndex.tolist() == [0, 1] and len(rest.triangles) == 0
+    assert rapi.rpgGetVertexCount() == 5
     (m,) = meshes()
     assert m.matName == "b"
     assert positionsOfTris(m) == [((0, 1, 0), (0, 0, 1), (1, 1, 1))]
