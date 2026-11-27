@@ -21,6 +21,8 @@ setup                           # bin/setup: pip3 install -r requirements.txt -t
 noesis ~/Desktop/model.pmx      # bin/noesis: runs python3 lib/NoesisApplication.py "$@"
 noesis a.pmx b.pmd              # multiple models load into one scene
 noesis model.pmx -pmxvmd m.vmd  # plugin options (noesis.addOption) as -name [arg]; no file lists them
+noesis model.pmx -o out.mqo     # convert (no window): writer of the output extension; -notex, -imgoutex .tga, ...
+noesis model.pmx -o motion.vmd -pmxvmd m.vmd   # animations, when the format only has a writeAnim
 DEBUG=true noesis model.pmx     # logs every not-yet-implemented API method that gets called
 SCALE=2 noesis model.pmx        # 2x window size
 cleanup                         # bin/cleanup: removes all *.pyc and .DS_Store
@@ -104,6 +106,19 @@ when `DEBUG=true` — every stub calls it so you can see what a given plugin act
    Controls: LMB rotate, RMB pan, wheel zoom, space play/pause, left/right step, up/down switch
    animation, r bind pose, l fixed-function lighting (default on), Esc quit.
 
+### Export (`-o OUTPUT`, `lib/exporter.py`)
+Like Noesis' export: the file is loaded with the plugins, then written with the first
+`writeModel` handler for the output extension (else a `writeAnim` handler gets the models'
+animations; image files go through `writeRGBA` handlers or the built-in image writers). The
+writer gets a copy of the model whose rpgeo meshes are translated to what Noesis builds
+(`openoesis/model.py` `exportMesh`: triangles, only the used vertices, NoeVec3/NoeVertWeight
+lists with model bone indices). Before that the models' textures are written next to the output
+(`openoesis/texexport.py`, Noesis' -notex/-texexidx/-texexcnt/-imgoutex/-fulltexpath/
+-forcedeppath rules), and after it one line reports what the format couldn't hold
+(`openoesis/exportreport.py`). `lib/openoesis/` is a compatibility package for plugins written
+for openoesis (`from openoesis import plugin`: meshArrays, setKeyArrays/keyArrays, the material
+sidecar, reportLosses, Skeleton/KeyFramedAnim); it is not Noesis API.
+
 ### Plugins (`lib/plugins/`)
 Each `fmt_<game>_<ext>.py` is a self-contained format handler following the Noesis plugin ABI:
 module-level `registerNoesisTypes()` + a `loadModel(data, mdlList)` that uses `NoeBitStream` to
@@ -131,6 +146,8 @@ loader/viewer.
   and is applied by `setup`; a fresh `pip/` needs it re-applied.
 
 ## Not implemented
-Most of `noesis`/`rapi` are stubs that just call `logNotImplementedMethod`. Morphs, writing/exporting,
-lighting/shaders and many texture formats are absent (cube maps are skipped in the viewer).
+Many `noesis`/`rapi` functions are still stubs that just call `logNotImplementedMethod`. rpgeo
+model building is simplified (no morphs, rpgSetOption/rpgOptimize/imm* semantics, tangents);
+export works on top of it (exporter.py translates meshes for writers). Lighting/shaders and many
+texture formats are absent (cube maps are skipped in the viewer).
 Consult `TODO` and a `DEBUG=true` run before assuming an API function does real work.

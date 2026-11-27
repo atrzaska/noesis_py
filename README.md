@@ -26,7 +26,10 @@ On a screenshot you can see a PMX model loaded with `fmt_MikuMikuDance_pmx.py` n
 
     noesis ~/Desktop/model.fbx
     noesis model1.fbx model2.fbx
+    noesis model.pmx -pmxvmd motion.vmd    # plugin options (noesis.addOption)
+    noesis model.pmx -o model.mqo          # convert with the writer for the output extension
     DEBUG=true noesis model.fbx
+    test                                   # run the API tests (pytest)
 
 List of models loaded depends on available plugins.
 
@@ -54,16 +57,9 @@ To view a list of not implemented methods please run (`ag` program is required):
 # Not implemented features
 
 - morphs
-- bones
-- quaternions
-- animations
-- noesis tools
-- bit operations
-- some matrix 4x3 operations
-- some matrix 4x4 operations
+- rpgeo options (rpgSetOption, rpgOptimize, immediate mode imm*)
+- noesis tools menu (tools register, but there is no UI to run them)
 - full pvr support
-- from/to byte operations
-- vertex colors
 - tangents
 - user data buffer
 - light uv map

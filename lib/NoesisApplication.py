@@ -13,13 +13,23 @@ import rapi
 # modules/packages that live next to them.
 PLUGIN_DIRS = ["noesis_plugins", "plugins"]
 
-USAGE = "Usage: noesis <file1> <file2> ... [-option [arg] ...]"
+USAGE = """Usage: noesis <file1> <file2> ... [-option [arg] ...]
+       noesis <file> -o <output> [-option [arg] ...]   (convert, no window)"""
+
+# noesis_py's own options: name -> whether it takes an argument
+OUTPUT_OPTIONS = {"-o": True, "--output": True}
 
 
 def optionArgs():
-    """{option name: whether it takes an argument} of the options plugins registered with
+    """{option name: whether it takes an argument} of noesis_py's options, Noesis' texture
+    export options (openoesis/texexport.py) and the options plugins registered with
     noesis.addOption. Needs the plugins loaded."""
-    return dict(noesis.host.options())
+    from openoesis import texexport
+
+    out = dict(OUTPUT_OPTIONS)
+    out.update(texexport.OPTIONS)
+    out.update(noesis.host.options())
+    return out
 
 
 def splitArgs(tokens):
@@ -76,6 +86,7 @@ def takeDeferral(handler, data):
 class NoesisApplication:
     def __init__(self):
         self.models = []
+        self.textures = []
 
     def run(self, argv=None):
         argv = sys.argv[1:] if argv is None else argv
@@ -91,8 +102,13 @@ class NoesisApplication:
             print(USAGE)
             self.printOptions()
             return 1
+        output = options.pop("-o", None) or options.pop("--output", None)
+        options.pop("--output", None)
         noesis.this.invokedOptions.clear()
         noesis.this.invokedOptions.update(options)
+
+        if output is not None:
+            return self.convert(files, output)
 
         for file in files:
             self.loadFile(file)
@@ -100,6 +116,25 @@ class NoesisApplication:
         from NoesisViewer import NoesisViewer
         NoesisViewer(self.models).call()
         return 0
+
+    def convert(self, files, output):
+        """Load each file and write it to `output` (Noesis' export); exit status 1 when a file
+        could not be loaded or written. With several input files the output names get the
+        input's index."""
+        import exporter
+
+        failed = False
+        stem, ext = os.path.splitext(output)
+        for i, file in enumerate(files):
+            self.models, self.textures = [], []
+            if not self.loadFile(file, images=True):
+                failed = True
+                continue
+            path = output if len(files) == 1 else "%s%d%s" % (stem, i, ext)
+            message, ok = exporter.exportFile(self.models, self.textures, path)
+            print(message)
+            failed |= not ok
+        return 1 if failed else 0
 
     def printOptions(self):
         opts = [(o.name, o.flags, o.description) for h in noesis.plugins for o in h.options]
@@ -109,13 +144,15 @@ class NoesisApplication:
                 arg = " <arg>" if flags & noesis.OPTFLAG_WANTARG else ""
                 print("  %s%s  %s" % (name, arg, description))
 
-    def loadFile(self, file):
+    def loadFile(self, file, images=False):
         """Loads a model file with the first registered handler that accepts it (like Noesis);
         the models go to self.models. A handler may hand the data to another one with
-        rapi.deferToOtherHandler, from its type check or its load callback. Returns the
-        handler, or None."""
+        rapi.deferToOtherHandler, from its type check or its load callback. With `images`, an
+        image file no model handler takes is loaded into self.textures (image handlers, else
+        the built-in readers). Returns the handler (True for a built-in image reader), or
+        None."""
         handlers = [h for h in noesis.host.handlersFor(file) if h.loadModel]
-        if not handlers:
+        if not handlers and not images:
             print("File format not supported")
             return None
 
@@ -143,6 +180,13 @@ class NoesisApplication:
             self.models.extend(models)
             return handler
 
+        if images:
+            from util import textures
+            texture = textures.loadFile(file)
+            if texture is not None:
+                print("Loaded image %s (%dx%d)" % (file, texture.width, texture.height))
+                self.textures.append(texture)
+                return True
         print("No plugin accepted " + file)
         return None
 
