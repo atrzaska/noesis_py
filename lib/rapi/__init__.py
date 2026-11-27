@@ -7,6 +7,13 @@ import noesis
 import inc_noesis
 import rapi.pvr
 import rapi.image
+from rapi.imageops import (imageDecodeRaw, imageDecodeDXT, imageDecodeRawPal, imageApplyPalette,
+    imageEncodeRaw, imageFlipRGBA32, imageResample, imageResampleBox, imageResampleNearest,
+    imageResampleBicubic, imageScaleRGBA32, imageBlit32, imageOpaqueAlphaRGBA32,
+    imageSwapChannelRGBA32, imageCopyChannelRGBA32, imageShiftUpTo8, imageToLinear, imageToGamma,
+    imageNormalSwizzle, imageExpandU8Normals, imagePackU8Normals, imageGetDDSFromDXT,
+    imageGetTGAFromRGBA32, imageWritePNGBuffer,
+    imageInterpolatedSample, imageKernelProcess, imageGetTexRGBAFloat)
 from rapi.Context import Context
 from rapi.splines import splineToMeshBuffers
 from rapi.mathfn import swapEndianArray, beckmannToBlinnPhong, blinnPhongToBeckmann
@@ -127,32 +134,9 @@ def getLZHMeltSize(*args):
 def getPRSSize(*args):
     logNotImplementedMethod('getPRSSize', locals())
 
-def imageApplyPalette(data, width, height, palette, numberOfPaletteEntries):
-    logNotImplementedMethod('imageApplyPalette', locals())
-
-def imageBlit32(destinationData, destinationWidth, destinationHeight, destinationXOffset, destinationYOffset, sourceData, sourceEidth, sourceHeight, sourceXOoffset, sourceYOffset, destStride = 0, sourceStride = 0):
-    logNotImplementedMethod('imageBlit32', locals())
-
-def imageDecodeDXT(data, width, height, format, *args):
-    import rapi.image
-    result = rapi.image.decodeDXT(data, width, height, format)
-    if result is None:
-        logNotImplementedMethod('imageDecodeDXT', locals())
-    return result
-
 def imageDecodePVRTC(data, width, height, bitsPerPixel, decodeFlags = 0):
     # TODO: not a real decode yet: returns a 1/8-size image of the blocks' colour A (see TODO)
     return pvr.decode(data, width, height, bitsPerPixel)
-
-def imageDecodeRaw(data, width, height, paletteFormat, *args):
-    import rapi.image
-    result = rapi.image.decodeRaw(data, width, height, paletteFormat)
-    if result is None:
-        logNotImplementedMethod('imageDecodeRaw', locals())
-    return result
-
-def imageDecodeRawPal(data, palette, width, height, unk8, paletteFormat):
-    logNotImplementedMethod('imageDecodeRawPal', locals())
 
 def imageDXTRemoveFlatFractionBlocks(*args):
     logNotImplementedMethod('imageDXTRemoveFlatFractionBlocks', locals())
@@ -160,51 +144,20 @@ def imageDXTRemoveFlatFractionBlocks(*args):
 def imageEncodeDXT(data, sourcePixelStrideInBytes, width, height, encodeFormat):
     logNotImplementedMethod('imageEncodeDXT', locals())
 
-def imageEncodeRaw(data, width, height, paletteFormat):
-    logNotImplementedMethod('imageEncodeRaw', locals())
-
-def imageFlipRGBA32(data, width, height, horizontalFlip, verticalFlip):
-    import rapi.image
-    return rapi.image.flipRGBA32(data, width, height, horizontalFlip, verticalFlip)
-
 def imageFromMortonOrder(data, width, height, dxtBlockBytes):
     logNotImplementedMethod('imageFromMortonOrder', locals())
 
 def imageGaussianBlur(data, width, height, unk_2_0):
     logNotImplementedMethod('imageGaussianBlur', locals())
 
-def imageGetDDSFromDXT(data, width, height, mipCount, dxtFourccFormat):
-    logNotImplementedMethod('imageGetDDSFromDXT', locals())
-
 def imageGetPalette(data, exportWidth, exportHeight, unk_16, null_0, null_1):
     logNotImplementedMethod('imageGetPalette', locals())
-
-def imageGetTGAFromRGBA32(data, width, height):
-    return rapi.image.tgaFromRGBA32(data, width, height)
-
-def imageInterpolatedSample(*args):
-    logNotImplementedMethod('imageInterpolatedSample', locals())
-
-def imageKernelProcess(destinationImage, width, height, bytesPerPixel, kernelMethod):
-    logNotImplementedMethod('imageKernelProcess', locals())
 
 def imageMedianCut(*args):
     logNotImplementedMethod('imageMedianCut', locals())
 
 def imageNormalMapFromHeightMap(data, width, height, unk_2_0, unk_1_0):
     logNotImplementedMethod('imageNormalMapFromHeightMap', locals())
-
-def imageNormalSwizzle(*args):
-    logNotImplementedMethod('imageNormalSwizzle', locals())
-
-def imageResample(data, width, height, exportWidth, exportHeight):
-    logNotImplementedMethod('imageResample', locals())
-
-def imageResampleBox(mipPix, lastMipW, lastMipH, mipW, mipH):
-    logNotImplementedMethod('imageResampleBox', locals())
-
-def imageScaleRGBA32(data, colorScale, width, height, unk):
-    logNotImplementedMethod('imageScaleRGBA32', locals())
 
 def imageToMortonOrder(sourceImageArray, width, height, bytesPerPixel = None, length = None, additionalFlags = None):
     logNotImplementedMethod('imageToMortonOrder', locals())
