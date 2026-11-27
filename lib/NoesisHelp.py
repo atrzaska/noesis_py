@@ -2,6 +2,7 @@
 controls while the mouse is over it (shown right away, as openoesis-gui's)."""
 import pygame
 from OpenGL.GL import *
+from NoesisOverlay import Text, orthoPass, rect
 
 #: (keys, what they do), in the order the help lists them
 KEYBINDS = [
@@ -57,7 +58,7 @@ class HelpIcon:
         self.scale = scale
         self.keybinds = keybinds
         self._fonts = None
-        self._cache = {}
+        self._text = Text()
 
     def fonts(self):
         if self._fonts is None:
@@ -77,46 +78,18 @@ class HelpIcon:
         return mouse is not None and (mouse[0] - cx) ** 2 + (mouse[1] - cy) ** 2 <= (s / 2.0 + 2) ** 2
 
     def text(self, font, string, colour, bold=False):
-        key = (id(font), string, colour, bold)
-        if key not in self._cache:
-            font.set_bold(bold)
-            surf = font.render(string, True, colour)
-            font.set_bold(False)
-            self._cache[key] = (pygame.image.tobytes(surf, "RGBA", True), surf.get_size())
-        return self._cache[key]
+        return self._text.render(font, string, colour, bold)
 
     def blit(self, data, w, h, x, y, size):
         """RGBA text at window position (x, y from the top-left)."""
-        glWindowPos2i(int(x), int(size[1] - y - h))
-        glDrawPixels(w, h, GL_RGBA, GL_UNSIGNED_BYTE, data)
+        Text.blit(data, w, h, x, y, size)
 
     def draw(self, size, mouse):
-        glPushAttrib(GL_ALL_ATTRIB_BITS)
-        glDisable(GL_LIGHTING)
-        glDisable(GL_DEPTH_TEST)
-        glDisable(GL_CULL_FACE)
-        glDisable(GL_TEXTURE_2D)
-        glEnable(GL_BLEND)
-        glBlendFunc(GL_SRC_ALPHA, GL_ONE_MINUS_SRC_ALPHA)
-        glPolygonMode(GL_FRONT_AND_BACK, GL_FILL)
-        glMatrixMode(GL_PROJECTION)
-        glPushMatrix()
-        glLoadIdentity()
-        glOrtho(0, size[0], size[1], 0, -1, 1)
-        glMatrixMode(GL_MODELVIEW)
-        glPushMatrix()
-        glLoadIdentity()
-        try:
+        with orthoPass(size):
             hovered = self.hovered(size, mouse)
             self.drawIcon(size, hovered)
             if hovered:
                 self.drawPanel(size)
-        finally:
-            glMatrixMode(GL_PROJECTION)
-            glPopMatrix()
-            glMatrixMode(GL_MODELVIEW)
-            glPopMatrix()
-            glPopAttrib()
 
     def drawIcon(self, size, hovered):
         import math
@@ -155,13 +128,7 @@ class HelpIcon:
         height = int(lineH * (len(rows) + len(notes)) + 6 * self.scale + 2 * pad)
         x0, y0, s = self.rect(size)
         left, top = max(0, x0 + s - width), y0 + s + 6 * self.scale
-        glColor4f(0.06, 0.06, 0.07, 0.92)
-        glBegin(GL_QUADS)
-        glVertex2f(left, top)
-        glVertex2f(left + width, top)
-        glVertex2f(left + width, top + height)
-        glVertex2f(left, top + height)
-        glEnd()
+        rect(left, top, left + width, top + height, (0.06, 0.06, 0.07, 0.92))
         y = top + pad
         for (kd, (kw, kh)), (dd, (dw, dh)) in rows:
             self.blit(kd, kw, kh, left + pad, y, size)
