@@ -44,3 +44,13 @@ def test_build_steps():
     assert (v.buildStep, v.off, v.shadows) == (sw.NOESIS_STEP, 0, True)
     sw.setBuildStep(v, -1)
     assert v.buildStep == 0
+
+
+def test_viewer_defaults_render_as_noesis():
+    from NoesisViewer import ViewState as Viewer
+    v = Viewer()
+    assert (v.lighting, v.perPixel, v.off, v.viewMode, v.shadows) == (True, True, 0, 0, False)
+    # the preview starts at the last build step: Noesis' look (shadows aside)
+    assert v.buildStep == sw.NOESIS_STEP
+    name, mode, off, shadows = sw.BUILD_STEPS[sw.NOESIS_STEP]
+    assert (mode, off) == (sw.lightingMode(v), v.off)

@@ -9,6 +9,8 @@ import noesis
 from NoesisLoader import NoesisLoader
 from NoesisCamera import OrbitCamera, boundingSphere
 from NoesisHelp import HelpIcon, helpText
+import NoesisShadows
+import NoesisSwitches as switches
 from NoesisPreviewOptions import PreviewFile  # noqa: F401 (the viewer's file type)
 
 SCALE = int(os.getenv('SCALE', '1'))
@@ -35,6 +37,14 @@ class ViewState:
         self.background = BACKGROUNDS[0]
         self.exposure = 1.0
         self.mirrored = False
+        # the shaders' switches (NoesisSwitches; not in Noesis, the defaults render as it
+        # does): per-pixel lighting (off: Noesis' "Force disable PPL"), material features
+        # switched off, the view mode, shadows, the - / = build step
+        self.perPixel = True
+        self.off = 0
+        self.viewMode = 0
+        self.shadows = False
+        self.buildStep = switches.NOESIS_STEP
 
 
 def saveScreenshot(path, width, height):
@@ -86,7 +96,7 @@ def applyExposure(exposure):
 
 
 class NoesisViewer:
-    def __init__(self, files, screenshot=None, background=None, exposure=None):
+    def __init__(self, files, screenshot=None, background=None, exposure=None, shadows=False):
         if files and not isinstance(files[0], PreviewFile):
             files = [PreviewFile(".", files)]  # a plain model list
         self.files = files
@@ -96,6 +106,8 @@ class NoesisViewer:
             self.view.background = tuple(background)
         if exposure is not None:
             self.view.exposure = float(exposure)
+        self.view.shadows = bool(shadows)
+        self.gpu = None
         self.message = ""
         self.size = (WIDTH, HEIGHT)
         self.help = HelpIcon(SCALE)
@@ -158,6 +170,14 @@ class NoesisViewer:
         glDepthFunc(GL_LEQUAL)
         glShadeModel(GL_SMOOTH)
         glTexEnvi(GL_TEXTURE_ENV, GL_TEXTURE_ENV_MODE, GL_MODULATE)
+        # the shaders (per-pixel lighting, PBR, shadows, the views); without them Noesis'
+        # fixed-function path only
+        try:
+            from NoesisGPU import Gpu
+            self.gpu = Gpu()
+        except Exception as e:
+            print("No shaders (%s): fixed-function lighting only" % e)
+            self.gpu = None
 
     def load(self):
         handlers = list(getattr(noesis, "plugins", []))
@@ -165,7 +185,7 @@ class NoesisViewer:
             f.loaders = []
             for model in f.models:
                 loader = NoesisLoader(model, f.options, f.directory, handlers)
-                loader.render()
+                loader.render(self.gpu)
                 f.loaders.append(loader)
             # setSkelToShow turns the skeleton on until toggled (a one-shot)
             if f.options.oneShots.get("setSkelToShow"):
@@ -198,15 +218,36 @@ class NoesisViewer:
         if d + r1 > r0:
             self.camera.bounds = (c0, d + r1)
 
+    def shadowPass(self, shown):
+        """The shadow map for this frame (shadows on, or the shadow mask view), None without:
+        fitted to what the camera looks at, from the first drawn model's first light."""
+        view = self.view
+        if self.gpu is None or view.wireframe or not (view.shadows or view.viewMode == switches.VIEW_SHADOW):
+            return None
+        models = [(loader.posedCenter(), loader.radius, loader.lights[0]["pos"]) for _, _, loader in shown]
+        inv = np.linalg.inv(self.camera.view())
+        focus = NoesisShadows.shadowFocus(inv[:3, 3], self.camera.center, self.camera.fovY, self.aspect())
+        fit = NoesisShadows.fitShadow(models, focus)
+        if fit is None:
+            return None
+        self.gpu.shadowMap.begin()
+        for _, _, loader in shown:
+            loader.drawShadowCasters(fit)
+        self.gpu.shadowMap.end()
+        return fit
+
     def drawScene(self):
         view = self.view
+        shown = self.shownLoaders()
+        if self.gpu is not None:
+            from NoesisGPU import Frame
+            self.gpu.programs.frame = Frame(view, self.camera.view(), self.shadowPass(shown))
         glClearColor(view.background[0], view.background[1], view.background[2], 1.0)
         glClear(GL_COLOR_BUFFER_BIT | GL_DEPTH_BUFFER_BIT)
         glMatrixMode(GL_PROJECTION)
         glLoadMatrixf(self.camera.projection(self.aspect()).T.astype(np.float32))
         glMatrixMode(GL_MODELVIEW)
         glLoadMatrixf(self.camera.view().T.astype(np.float32))
-        shown = self.shownLoaders()
         if view.wireframe:
             for _, _, loader in shown:
                 loader.drawWireframe()
@@ -243,6 +284,31 @@ class NoesisViewer:
             self.flash(', '.join('model %d/%d' % (f.selected + 1, len(f.loaders))
                                  for f in self.files if len(f.loaders) > 1))
 
+    def materialKey(self, e):
+        """The shaders' switches (as openoesis-gui): 1 lighting mode, 2 shadows, O / 3-9
+        material features (N too for normal maps), 0 the view, - / = build steps. True when
+        the key was one of them."""
+        features = {K_o: switches.OFF_OCCLUSION, K_3: switches.OFF_NORMAL_MAPS, K_n: switches.OFF_NORMAL_MAPS,
+                    K_4: switches.OFF_SPECULAR, K_5: switches.OFF_VERTEX_COLORS, K_6: switches.OFF_RIM,
+                    K_7: switches.OFF_TRANSPARENCY, K_8: switches.OFF_AMBIENT, K_9: switches.OFF_GAMMA}
+        view = self.view
+        if e.key == K_1:
+            self.flash(switches.cycleLighting(view))
+        elif e.key == K_2:
+            self.toggle("shadows", "shadows")
+        elif e.key in features:
+            name, on = switches.toggleFeature(view, features[e.key])
+            self.flash("%s %s" % (name, "on" if on else "off"))
+        elif e.key == K_0:
+            self.flash("view: " + switches.cycleView(view))
+        elif e.key in (K_MINUS, K_KP_MINUS, K_EQUALS, K_PLUS, K_KP_PLUS):
+            step = view.buildStep + (-1 if e.key in (K_MINUS, K_KP_MINUS) else 1)
+            name = switches.setBuildStep(view, step)
+            self.flash("step %d / %d: %s" % (view.buildStep, len(switches.BUILD_STEPS) - 1, name))
+        else:
+            return False
+        return True
+
     def toggle(self, attr, name):
         setattr(self.view, attr, not getattr(self.view, attr))
         self.flash('%s %s' % (name, 'on' if getattr(self.view, attr) else 'off'))
@@ -257,6 +323,8 @@ class NoesisViewer:
             return
         if e.key == K_ESCAPE:
             sys.exit()
+        elif self.materialKey(e):
+            return
         elif e.key in toggles:
             self.toggle(*toggles[e.key])
         elif e.key == K_m:
@@ -291,9 +359,9 @@ class NoesisViewer:
             elif e.key in (K_PERIOD, K_COMMA):
                 a.playing = False
                 a.step(1 if e.key == K_PERIOD else -1)
-            elif e.key in (K_UP, K_n):
+            elif e.key == K_UP:
                 a.next(1)
-            elif e.key in (K_DOWN, K_p):
+            elif e.key == K_DOWN:
                 a.next(-1)
             elif e.key == K_r:
                 a.bindPose = not a.bindPose
