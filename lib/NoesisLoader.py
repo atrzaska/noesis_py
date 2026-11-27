@@ -215,6 +215,7 @@ class Pass:
             "uBrdfClamp": s.brdfClamp, "uAniso": s.aniso, "uEnvUVWScale": s.envUVWScale,
             "uOcclScale": s.occlScale, "uBnrf": s.bnrf, "uSwizzle": s.swizzle,
         }
+        self.uniforms = {k: tuple(float(x) for x in v) for k, v in self.uniforms.items()}
 
 
 # NMATFLAG_PBR_SPEC | NMATFLAG_PBR_METAL | NMATFLAG_PBR_SPEC_IR_RG: the engine auto-loads a

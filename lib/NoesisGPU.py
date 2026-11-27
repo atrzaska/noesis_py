@@ -50,6 +50,8 @@ class Program:
     def __init__(self, vertex, fragment, attribs=(), units=None):
         self.id = compileProgram(vertex, fragment, attribs)
         self.locations = {}
+        # the values set, so unchanged ones are not set again
+        self.values = {}
         self.frame = None
         glUseProgram(self.id)
         for name, unit in (units or {}).items():
@@ -69,9 +71,15 @@ class Program:
         if loc < 0:
             return
         if isinstance(value, (int, float, np.floating)):
-            glUniform1f(loc, float(value))
+            value = float(value)
+            if self.values.get(name) != value:
+                self.values[name] = value
+                glUniform1f(loc, value)
             return
-        v = [float(x) for x in value]
+        v = value if type(value) is tuple else tuple(float(x) for x in value)
+        if self.values.get(name) == v:
+            return
+        self.values[name] = v
         if len(v) == 16:
             glUniformMatrix4fv(loc, 1, GL_FALSE, np.asarray(v, np.float32))
         elif len(v) == 4:
@@ -98,6 +106,7 @@ class Frame:
             "uLightVP": (shadow.viewProj if shadow else np.eye(4)).T.reshape(-1),
             "uShadowTexel": 1.0 / SHADOW_SIZE,
         }
+        self.values = {k: v if isinstance(v, float) else tuple(float(x) for x in v) for k, v in self.values.items()}
 
 
 class Programs:
