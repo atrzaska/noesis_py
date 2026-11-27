@@ -149,7 +149,9 @@ openoesis' (`tests/test_rpgeo_*.py`, `test_model_construct.py`, `test_imm.py`, `
    `NoesisTangents.py` (the engine's tangent generator), `NoesisShadows.py` (shadow map fit),
    `NoesisSwitches.py` (the 1-9 / 0 / O / - / = switches, views, build steps),
    `NoesisCamera.py` (orbit camera turned by the setAngOfs angle transform, framing),
-   `NoesisPreviewOptions.py` (setPreviewOption as the engine reads it) and `NoesisTextures.py`
+   `NoesisOverlay.py` (the key feedback and recent log overlays, stdout/stderr teed into the
+   log, the text drawing shared with `NoesisHelp.py`), `NoesisPreviewOptions.py`
+   (setPreviewOption as the engine reads it) and `NoesisTextures.py`
    (texture auto-load search), each tested in `tests/viewer/`. The GL side: `NoesisGLSL.py`
    (GLSL 1.20 ports of preview.wgsl, one program per path and feature mask as preprocessor
    constants, since GLSL 1.20 has no bit operations), `NoesisGPU.py` (programs, the shadow map,

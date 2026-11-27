@@ -112,6 +112,14 @@ fixed-function path.
 The **?** in the preview's top-right corner lists them while the mouse is over it (as in
 openoesis-gui, whose keys these follow where both have the feature).
 
+As in openoesis-gui, a key's effect shows for two seconds in the preview's top-left corner
+("exposure 1.00", "skeleton on", "view: normals", "frame 1988 / 11520" after a seek or a frame
+step, "animation 2 / 5: name"), and the newest lines plugins and the viewer print
+(`noesis.logOutput` / `logError`, "Loading ...", "Texture not found: ...") show in the
+bottom-left corner for five seconds after they were written (errors in red; what was printed
+while loading shows from the first frame on). Both still go to the console, and neither is in
+screenshots. The window title is the file's name.
+
 | Input | Action |
 | --- | --- |
 | left mouse drag | rotate |
@@ -145,7 +153,7 @@ openoesis-gui, whose keys these follow where both have the feature).
 | m | draw all models |
 | b | background colour |
 | [ / ] / \\ | exposure down / up / reset |
-| F12, Cmd/Ctrl+Shift+S | screenshot (`noesis-py-<time>.png` in the working directory, without the help icon) |
+| F12, Cmd/Ctrl+Shift+S | screenshot (`noesis-py-<time>.png` in the working directory, without the help icon and the overlays) |
 | esc | quit |
 
 # Work In Progress
