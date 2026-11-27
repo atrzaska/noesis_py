@@ -359,6 +359,13 @@ class NoesisViewer:
         elif kind == "pointer_down":
             self.buttons.add(e.get("button"))
             self.mouse = (e["x"], e["y"])
+            if e.get("button") == 1:
+                # a left drag orbits around the surface in the middle of the view: the pivot
+                # moves along the view axis to its depth (the view doesn't move); on background
+                # it stays (openoesis-gui)
+                point = self.renderer.pickCenter() if self.renderer is not None else None
+                if point is not None:
+                    self.camera.setPivotDepth(point)
         elif kind == "pointer_up":
             self.buttons.discard(e.get("button"))
         elif kind == "pointer_move":

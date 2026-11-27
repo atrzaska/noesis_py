@@ -56,3 +56,15 @@ def test_clip_planes_cover_the_scene():
     cam.bounds = boundingSphere([(-1, -1, -1), (1, 1, 1)])
     near, far = cam.clipPlanes()
     assert near == 0.1 and math.isclose(far, 10.0 + math.sqrt(3) * 1.5)
+
+
+def test_pivot_moves_to_the_surface_in_the_middle_of_the_view():
+    import numpy as np
+    from NoesisCamera import OrbitCamera
+    cam = OrbitCamera(distance=10.0)
+    cam.yaw, cam.pitch = 20.0, 10.0
+    eye, fwd = cam.eye(), cam.forward()
+    cam.setPivotDepth(eye + fwd * 4.0 + cam.right() * 0.5)
+    assert np.isclose(cam.distance, 4.0) and np.allclose(cam.eye(), eye)
+    cam.setPivotDepth(eye - fwd)  # behind the camera: ignored
+    assert np.isclose(cam.distance, 4.0)

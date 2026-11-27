@@ -39,7 +39,7 @@ KEYBINDS = [
     ("Esc", "leave fullscreen, else quit"),
 ]
 
-MOUSE_HELP = ["Mouse: left drag rotates, right / middle drag pans, wheel zooms."]
+MOUSE_HELP = ["Mouse: left drag rotates around the surface at the view centre,", "right / middle drag pans, wheel zooms."]
 
 
 def helpText(keybinds=KEYBINDS):

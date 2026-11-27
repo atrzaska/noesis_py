@@ -106,6 +106,17 @@ class OrbitCamera:
     def eye(self):
         return self.center - self.forward() * self.distance
 
+    def setPivotDepth(self, point):
+        """Moves the pivot along the view axis to the depth of `point` (the surface in the
+        middle of the view) without moving or turning the camera: the distance becomes the
+        point's depth, so rotation orbits around it and the wheel zooms towards it; points
+        behind the camera are ignored (camera.rs set_pivot_depth)."""
+        eye, forward = self.eye(), self.forward()
+        depth = float(np.dot(np.asarray(point, np.float64) - eye, forward))
+        if math.isfinite(depth) and depth > 1e-6:
+            self.distance = depth
+            self.center = eye + forward * depth
+
     def view(self):
         """4x4 view matrix (column vectors)."""
         r = self.rotation()

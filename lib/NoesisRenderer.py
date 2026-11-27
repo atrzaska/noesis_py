@@ -111,6 +111,40 @@ def column(m):
 GL_TO_WGPU_DEPTH = np.array([[1.0, 0.0, 0.0, 0.0], [0.0, 1.0, 0.0, 0.0], [0.0, 0.0, 0.5, 0.5], [0.0, 0.0, 0.0, 1.0]])
 
 
+#: the depth of one pixel of the multisampled depth buffer: the nearest of its samples (the
+#: largest with reversed-Z; 0 is the background); multisampled textures can't be copied to a
+#: buffer, so one compute thread loads it (render.rs PICK_SHADER)
+PICK_SHADER = """
+@group(0) @binding(0) var depth: texture_depth_multisampled_2d;
+@group(0) @binding(1) var<uniform> pixel: vec4<u32>;
+@group(0) @binding(2) var<storage, read_write> out: array<f32>;
+
+@compute @workgroup_size(1)
+fn pick() {
+    var d = 0.0;
+    let n = i32(textureNumSamples(depth));
+    for (var i = 0; i < n; i = i + 1) {
+        d = max(d, textureLoad(depth, vec2<i32>(pixel.xy), i));
+    }
+    out[0] = d;
+}
+"""
+
+
+def unproject(viewProj, px, py, width, height, depth):
+    """World position of pixel (px, py) (top-left origin) at clip depth `depth` (0..1, 0 the
+    background with reversed-Z) under `viewProj` (column vectors), None for the background
+    (camera.rs unproject)."""
+    if not (0.0 < depth <= 1.0) or width <= 0 or height <= 0:
+        return None
+    ndc = np.array([(px + 0.5) / width * 2.0 - 1.0, 1.0 - (py + 0.5) / height * 2.0, depth, 1.0])
+    p = np.linalg.inv(viewProj) @ ndc
+    if abs(p[3]) <= 1e-12:
+        return None
+    q = p[:3] / p[3]
+    return q if np.isfinite(q).all() else None
+
+
 def globalsData(view, proj, state, shadow=None):
     """preview.wgsl's Globals (256 bytes): the camera (`view`, `proj`: column-vector matrices,
     proj reversed-Z), the view switches of a NoesisViewer.ViewState and the shadow map
@@ -367,8 +401,9 @@ class Target:
         self.size = size
         self.msaa = device.create_texture(size=(w, h, 1), format=COLOR_FORMAT, sample_count=SAMPLES,
                                           usage=att).create_view()
+        # also read by the pick (the depth under a pixel)
         self.depth = device.create_texture(size=(w, h, 1), format=DEPTH_FORMAT, sample_count=SAMPLES,
-                                           usage=att).create_view()
+                                           usage=att | wgpu.TextureUsage.TEXTURE_BINDING).create_view()
         self.color = device.create_texture(size=(w, h, 1), format=COLOR_FORMAT, usage=att
                                            | wgpu.TextureUsage.TEXTURE_BINDING | wgpu.TextureUsage.COPY_SRC)
         self.view = self.color.create_view()
@@ -626,6 +661,8 @@ class Renderer:
         ((joint positions, parents) each) on top. Returns the Target."""
         target = self.ensureTarget(size)
         queue = self.queue
+        # the last frame's view-projection, for pickPoint
+        self.lastViewProj = np.asarray(proj, np.float64) @ np.asarray(view, np.float64)
         queue.write_buffer(self.globals, 0, globalsData(view, proj, state, shadow))
         for loader in loaders:
             for buf in loader.buffers:
@@ -638,8 +675,9 @@ class Renderer:
         rpass = encoder.begin_render_pass(
             color_attachments=[{"view": target.msaa, "resolve_target": target.view, "clear_value": (r, g, b, 1.0),
                                 "load_op": "clear", "store_op": "discard"}],
+            # depth is kept after the pass for pickPoint (render.rs stores it too)
             depth_stencil_attachment={"view": target.depth, "depth_clear_value": 0.0, "depth_load_op": "clear",
-                                      "depth_store_op": "discard"})
+                                      "depth_store_op": "store"})
         rpass.set_bind_group(0, self.globalsBind)
         rpass.set_bind_group(2, self.bonesBind)
         # a mirroring view (swapHandedness) turns the triangles' winding around
@@ -754,6 +792,46 @@ class Renderer:
             rpass.set_vertex_buffer(0, vb)
             rpass.draw(6, len(joints))
             rpass.set_bind_group(0, self.globalsBind)
+
+    def pickCenter(self):
+        """World position of the surface in the middle of the last frame, None on background
+        (render.rs pick_center)."""
+        if self.target is None:
+            return None
+        w, h = self.target.size
+        return self.pickPoint(w // 2, h // 2)
+
+    def pickPoint(self, x, y):
+        """World position of the surface under pixel (x, y) of the last frame (top-left
+        origin), None on background: the nearest of the multisampled depth's samples (the
+        largest with reversed-Z), read by a one-thread compute pass, unprojected (render.rs
+        pick_point, camera.rs unproject)."""
+        import wgpu
+        target = self.target
+        if target is None or getattr(self, "lastViewProj", None) is None:
+            return None
+        w, h = target.size
+        if not (0 <= x < w and 0 <= y < h):
+            return None
+        if getattr(self, "_pick", None) is None:
+            module = self.device.create_shader_module(code=PICK_SHADER)
+            self._pick = self.device.create_compute_pipeline(layout="auto", compute={"module": module, "entry_point": "pick"})
+        pixel = self.device.create_buffer_with_data(data=np.array([x, y, 0, 0], np.uint32).tobytes(),
+                                                    usage=wgpu.BufferUsage.UNIFORM)
+        result = self.device.create_buffer(size=4, usage=wgpu.BufferUsage.STORAGE | wgpu.BufferUsage.COPY_SRC)
+        bind = self.device.create_bind_group(layout=self._pick.get_bind_group_layout(0), entries=[
+            {"binding": 0, "resource": target.depth},
+            {"binding": 1, "resource": {"buffer": pixel, "offset": 0, "size": 16}},
+            {"binding": 2, "resource": {"buffer": result, "offset": 0, "size": 4}}])
+        encoder = self.device.create_command_encoder()
+        cpass = encoder.begin_compute_pass()
+        cpass.set_pipeline(self._pick)
+        cpass.set_bind_group(0, bind)
+        cpass.dispatch_workgroups(1, 1, 1)
+        cpass.end()
+        self.queue.submit([encoder.finish()])
+        depth = float(np.frombuffer(bytes(self.queue.read_buffer(result)), np.float32)[0])
+        return unproject(self.lastViewProj, x, y, w, h, depth)
 
     def readPixels(self):
         """The last rendered frame as tightly packed RGBA rows (top row first) and its size."""

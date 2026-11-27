@@ -139,3 +139,22 @@ def test_offscreen_frame(renderer):
     assert (w, h) == (64, 32)
     assert tuple(img[16, 32]) == (255, 0, 0, 255)
     assert tuple(img[1, 1]) == (51, 51, 51, 255)
+    # the depth pick (openoesis' pick_point): the quad's centre at z = 0, background None
+    p = renderer.pickCenter()
+    # (the centre pixel's middle is half a pixel off the frame's centre)
+    assert p is not None and abs(p[2]) < 1e-4 and np.abs(p[:2]).max() < 0.1
+    assert renderer.pickPoint(0, 0) is None
+
+
+def test_unproject_inverts_the_projection():
+    from NoesisCamera import OrbitCamera
+    cam = OrbitCamera(distance=5.0)
+    cam.yaw, cam.pitch = 30.0, -20.0
+    vp = cam.projection(1.5) @ cam.view()
+    world = np.array([0.3, -0.2, 0.1, 1.0])
+    clip = vp @ world
+    ndc = clip[:3] / clip[3]
+    w, h = 300.0, 200.0
+    px, py = (ndc[0] + 1) / 2 * w - 0.5, (1 - ndc[1]) / 2 * h - 0.5
+    assert np.allclose(nr.unproject(vp, px, py, w, h, ndc[2]), world[:3], atol=1e-6)
+    assert nr.unproject(vp, px, py, w, h, 0.0) is None

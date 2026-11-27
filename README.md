@@ -132,7 +132,7 @@ screenshots. The window title is the file's name.
 
 | Input | Action |
 | --- | --- |
-| left mouse drag | rotate |
+| left mouse drag | rotate around the surface in the middle of the view (as openoesis-gui; on background around the pivot) |
 | right / middle mouse drag | pan |
 | wheel | zoom |
 | space | play / pause |
