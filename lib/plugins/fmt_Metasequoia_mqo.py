@@ -1139,6 +1139,9 @@ class MqoLoader(object):
             rapi.rpgCommitMorphFrameSet()
         rapi.rpgCommitTriangles(struct.pack("<%dI" % len(idx), *idx), noesis.RPGEODATA_UINT, len(idx),
                                 noesis.RPGEO_TRIANGLE, 1)
+        if frames:
+            # the frame set stays current for every later commit until invalidated
+            rapi.rpgSetMorphBase(-1)
         rapi.rpgClearBufferBinds()
 
 
