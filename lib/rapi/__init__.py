@@ -8,6 +8,7 @@ import inc_noesis
 import rapi.pvr
 import rapi.image
 from rapi.Context import Context
+from rapi.mathfn import swapEndianArray, beckmannToBlinnPhong, blinnPhongToBeckmann
 from rapi.host import (getInputName, getOutputName, getLastCheckedName, checkFileExt,
     getLocalFileName, getExtensionlessName, getDirForFilePath, checkFileExists, loadIntoByteArray,
     loadPairedFile, loadPairedFileOptional, loadPairedFileGetPath, lastCheckedPartialChecksum,
@@ -601,8 +602,6 @@ def getPreviewOption(key, default=None):
 def splineToMeshBuffers(spline, tmat, unk_1, unk_0_05, unk_3_0, unk_2):
     logNotImplementedMethod('splineToMeshBuffers', locals())
 
-def swapEndianArray(bytes, unk2):
-    logNotImplementedMethod('swapEndianArray', locals())
 
 def unpackPS2VIF(*args):
     logNotImplementedMethod('unpackPS2VIF', locals())
