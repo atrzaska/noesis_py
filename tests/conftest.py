@@ -1,6 +1,7 @@
 """pytest setup: make the plugin-visible `noesis`/`rapi`/`inc_noesis` modules importable the
 way bin/noesis does (lib/ on sys.path), so tests can `import noesis, rapi, inc_noesis` like a
-plugin. Vendored dependencies (numpy, ...) come from ./pip via PYTHONPATH (bin/test sets it)."""
+plugin, and the bundled plugins (lib/plugins, e.g. `import fmt_stl`). Vendored dependencies
+(numpy, ...) come from ./pip via PYTHONPATH (bin/test sets it)."""
 import os
 import sys
 
@@ -9,11 +10,14 @@ import pytest
 TESTS = os.path.dirname(os.path.abspath(__file__))
 REPO = os.path.dirname(TESTS)
 LIB = os.path.join(REPO, "lib")
+PLUGINS = os.path.join(LIB, "plugins")
 PIP = os.path.join(REPO, "pip")
 
 for path in (TESTS, LIB):
     if path not in sys.path:
         sys.path.insert(0, path)
+if PLUGINS not in sys.path:
+    sys.path.append(PLUGINS)
 if os.path.isdir(PIP) and PIP not in sys.path:
     sys.path.append(PIP)
 
