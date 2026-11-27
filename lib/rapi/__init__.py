@@ -14,6 +14,8 @@ from rapi.imageops import (imageDecodeRaw, imageDecodeDXT, imageDecodeRawPal, im
     imageNormalSwizzle, imageExpandU8Normals, imagePackU8Normals, imageGetDDSFromDXT,
     imageGetTGAFromRGBA32, imageWritePNGBuffer,
     imageInterpolatedSample, imageKernelProcess, imageGetTexRGBAFloat)
+from rapi.decomp import (decompInflate, getInflatedSize, compressDeflate, decompLZMA, decompLZ4,
+    decompLZO, decompPRS, getPRSSize, decompLZNT1, getLZNT1Size, decompLZS01)
 from rapi.Context import Context
 from rapi.splines import splineToMeshBuffers
 from rapi.mathfn import swapEndianArray, beckmannToBlinnPhong, blinnPhongToBeckmann
@@ -59,9 +61,6 @@ UNPACK_DTYPES = {
     noesis.RPGEODATA_DOUBLE: '<f8',
 }
 
-def compressDeflate(*args):
-    logNotImplementedMethod('compressDeflate', locals())
-
 def createProceduralAnim(bones, animations, numFrames):
     logNotImplementedMethod('createProceduralAnim', locals())
 
@@ -92,26 +91,11 @@ def decompBlast(*args):
 def decompFPK(*args):
     logNotImplementedMethod('decompFPK', locals())
 
-def decompInflate(sourceBytes, destinationSize, windowSize = 0):
-    logNotImplementedMethod('decompInflate', locals())
-
-def decompLZ4(*args):
-    logNotImplementedMethod('decompLZ4', locals())
-
 def decompLZHMelt(data, size):
     logNotImplementedMethod('decompLZHMelt', locals())
 
-def decompLZO(*args):
-    logNotImplementedMethod('decompLZO', locals())
-
 def decompLZO2(*args):
     logNotImplementedMethod('decompLZO2', locals())
-
-def decompLZS01(*args):
-    logNotImplementedMethod('decompLZS01', locals())
-
-def decompPRS(data, size):
-    logNotImplementedMethod('decompPRS', locals())
 
 def decompPuff(*args):
     logNotImplementedMethod('decompPuff', locals())
@@ -125,14 +109,8 @@ def decompXMemLZX(*args):
 def decryptAES(data, key):
     logNotImplementedMethod('decryptAES', locals())
 
-def getInflatedSize(*args):
-    logNotImplementedMethod('getInflatedSize', locals())
-
 def getLZHMeltSize(*args):
     logNotImplementedMethod('getLZHMeltSize', locals())
-
-def getPRSSize(*args):
-    logNotImplementedMethod('getPRSSize', locals())
 
 def imageDecodePVRTC(data, width, height, bitsPerPixel, decodeFlags = 0):
     # TODO: not a real decode yet: returns a 1/8-size image of the blocks' colour A (see TODO)
