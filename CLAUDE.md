@@ -26,6 +26,7 @@ noesis model.pmx -o motion.vmd -pmxvmd m.vmd   # animations, when the format onl
 DEBUG=true noesis model.pmx     # logs every not-yet-implemented API method that gets called
 SCALE=2 noesis model.pmx        # 2x window size
 noesis --screenshot out.png model.pmx   # render one frame, save it and quit (visual checks)
+noesis --shadows model.pmx              # start with shadows on (the 2 key)
 test tests/viewer                       # just the viewer's pure-logic tests
 cleanup                         # bin/cleanup: removes all *.pyc and .DS_Store
 test                            # bin/test: pytest tests/ (args go to pytest)
@@ -140,12 +141,20 @@ openoesis' (`tests/test_rpgeo_*.py`, `test_model_construct.py`, `test_imm.py`, `
    (frame-major local matrices) into skinning matrices; meshes are CPU-skinned each frame. Noesis
    matrices are row-vector (rows = axes + origin, `world = local * parentWorld`); bone matrices
    are model-space bind poses.
-   The viewer follows Noesis' GL renderer's fixed-function path, ported from openoesis-gui
-   (noesis_rs `crates/openoesis-app`, `docs/differences.md`): pure logic lives in
-   `NoesisShading.py` (default lights, unlit rules, blends, draw order), `NoesisCamera.py`
-   (orbit camera turned by the setAngOfs angle transform, framing), `NoesisPreviewOptions.py`
-   (setPreviewOption as the engine reads it) and `NoesisTextures.py` (texture auto-load
-   search), each tested in `tests/viewer/`. Keys are listed in the README and `HELP`.
+   The viewer follows Noesis' GL renderer, ported from openoesis-gui (noesis_rs
+   `crates/openoesis-app`: preview.wgsl, shading.rs, render.rs, pbr_env.wgsl;
+   `docs/differences.md`): pure logic lives in `NoesisShading.py` (default lights, unlit rules,
+   blends, draw order, `meshShading`: the path a mesh takes (fixed-function, unlit, per-pixel
+   lighting, PBR, basic blend), the shaders' 64-bit feature mask and constants),
+   `NoesisTangents.py` (the engine's tangent generator), `NoesisShadows.py` (shadow map fit),
+   `NoesisSwitches.py` (the 1-9 / 0 / O / - / = switches, views, build steps),
+   `NoesisCamera.py` (orbit camera turned by the setAngOfs angle transform, framing),
+   `NoesisPreviewOptions.py` (setPreviewOption as the engine reads it) and `NoesisTextures.py`
+   (texture auto-load search), each tested in `tests/viewer/`. The GL side: `NoesisGLSL.py`
+   (GLSL 1.20 ports of preview.wgsl, one program per path and feature mask as preprocessor
+   constants, since GLSL 1.20 has no bit operations), `NoesisGPU.py` (programs, the shadow map,
+   PBR environment prefiltering / irradiance / BRDF map on the GPU); without shaders the loader
+   keeps its fixed-function drawing. Keys are listed in the README and `NoesisHelp.KEYBINDS`.
 
 ### Export (`-o OUTPUT`, `lib/exporter.py`)
 Like Noesis' export: the file is loaded with the plugins, then written with the first
@@ -187,6 +196,6 @@ loader/viewer.
 
 ## Not implemented
 Many `noesis`/`rapi` functions are still stubs that just call `logNotImplementedMethod`. The
-viewer has Noesis' fixed-function path only (no per-pixel/PBR shaders), and many texture formats are absent (cube
-maps are skipped in the viewer).
+viewer has Noesis' fixed-function, per-pixel lighting and PBR paths but no material expressions
+or sprites, and many texture formats are absent.
 Consult `TODO` and a `DEBUG=true` run before assuming an API function does real work.

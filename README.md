@@ -61,27 +61,51 @@ numpy arrays; the NoeVec3/NoeVertWeight/... lists are built when a plugin reads 
 
 # Preview
 
-The viewer draws models the way Noesis' GL renderer does with its fixed-function path: the
-engine's two point lights per model (on the Z axis through the model's bounds, `lightAxis`
-moves them), the default GL material, unlit meshes where Noesis draws them unlit
-(`disableLighting`, `setBlendMode` materials, meshes without normals, vertex colours), the
-renderer's mesh order (blend modes last, `NMATFLAG_SORT01`, decals with polygon offset),
-`setNextPass` passes, alpha test and lightmaps. `rapi.setPreviewOption` options are read as the
-engine reads them (names case-insensitive, values as `strtol`, reset before each file):
-`setAnimSpeed`, `setAngOfs`, `drawAllModels`, `animateAllModels`, `noTextureLoad`,
-`setAnimPlay`, `setSkelToShow`, `swapHandedness`, `lightAxis`, `autoLoadNonDiffuse`.
+The viewer draws models the way Noesis' GL renderer does (ported from openoesis-gui, noesis_rs
+`crates/openoesis-app`), each mesh by the path Noesis would take:
+
+- **fixed-function lighting**: the engine's two point lights per model (on the Z axis through
+  the model's bounds, `lightAxis` moves them) on the default GL material;
+- **unlit** where Noesis draws unlit (`disableLighting`, `setBlendMode` materials, meshes
+  without normals, vertex colours), and NMATFLAG_BASICBLEND's basic blend shader;
+- **per-pixel lighting** (Noesis' PPL shader) for materials with a diffuse and a normal map (or
+  NMATFLAG2_PREFERPPL): normal maps (the mesh's tangents, else the engine's tangent generator),
+  specular maps and specular colour / power, environment cube maps, rim lighting, occlusion and
+  opacity maps, KAJIYAKAY hair, BLENDEDNORMALS, gamma-correct lighting;
+- **PBR** (Noesis' PBR shader) for those with NMATFLAG_PBR_* flags: metal / specular workflows,
+  roughness from the specular or normal map, anisotropy, specular swizzle, and the environment
+  map prefiltered (GGX, with mips), its irradiance and the BRDF integration map, made on the GPU.
+
+Also the renderer's mesh order (blend modes last, `NMATFLAG_SORT01`, decals with polygon
+offset), `setNextPass` passes, alpha test and lightmaps. Non-diffuse maps come from the model's
+texList and the engine's texture auto-load (`autoLoadNonDiffuse`, on by default as in
+openoesis). `rapi.setPreviewOption` options are read as the engine reads them (names
+case-insensitive, values as `strtol`, reset before each file): `setAnimSpeed`, `setAngOfs`,
+`drawAllModels`, `animateAllModels`, `noTextureLoad`, `setAnimPlay`, `setSkelToShow`,
+`swapHandedness`, `lightAxis`, `autoLoadNonDiffuse`.
+
+Not in Noesis (as in openoesis-gui; their defaults render as Noesis does): shadows from the
+first light (key 2, off by default: a shadow map fitted to what the camera looks at, meshes
+around the whole view cast none), material features switched off one by one, the views
+(normals, shadow mask, lighting only, albedo only, clay) and the build-up steps (- / =).
 
 Differences from Noesis:
-- no per-pixel lighting / PBR shaders, normal or specular maps, environment maps or material
-  expressions (the fixed-function path only); `autoLoadNonDiffuse` is on by default (as in
-  openoesis), but non-diffuse maps are not drawn, so only diffuse textures are loaded;
+- no material expressions, sprites (NMATFLAG_SPRITE_FACINGXY) or NMATFLAG_FORCESELFSORT
+  sorting, and no "Force disable PBR" / data viewer settings (their
+  defaults); the PBR environment prefiltering and BRDF map are openoesis' (Noesis' own were not
+  ported);
 - several files load into one scene; the camera takes the first file's `setAngOfs` /
   `swapHandedness`;
 - morphs (NoeMesh.morphList) are not played.
 
+The shaders are GLSL 1.20 (the GL 2.1 context pygame opens; PBR also needs
+`GL_ARB_shader_texture_lod` and float textures); without them the viewer falls back to the
+fixed-function path.
+
     noesis --screenshot out.png model.pmx       # render one frame, save it, quit
     noesis --background 0.2,0.2,0.2 model.pmx   # background colour (default black)
     noesis --exposure 1.5 model.pmx             # brightness multiplier (default 1)
+    noesis --shadows model.pmx                  # start with shadows on
 
 ## Controls
 
@@ -96,9 +120,21 @@ openoesis-gui, whose keys these follow where both have the feature).
 | space | play / pause |
 | left / right | seek 5 s back / forward |
 | , / . | pause, step one frame back / forward |
-| up / down, n / p | next / previous animation |
+| up / down | next / previous animation |
 | r | bind pose |
 | l | lighting |
+| 1 | lighting: off / simple (fixed-function) / per-pixel (the default) |
+| 2 | shadows (not in Noesis) |
+| o | occlusion maps + lightmaps |
+| 3, n | normal maps |
+| 4 | specular + reflections |
+| 5 | vertex colours |
+| 6 | rim light |
+| 7 | transparency |
+| 8 | ambient light |
+| 9 | gamma correction |
+| 0 | view: final, normals, shadow mask, lighting only, albedo only, clay |
+| - / = | build the shading up step by step (clay, unlit, simple, per-pixel, + normal maps, + specular, + rim, + shadows, + occlusion) |
 | t | textures |
 | w | wireframe |
 | s | skeleton |
