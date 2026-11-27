@@ -1,4 +1,5 @@
 import inc_noesis
+import noesis
 
 # NoeMesh attributes filled from the bound buffers. Context.commit keeps the buffers (numpy
 # arrays from rapi.unpackBuffer) in ARRAYS and NoeMesh.__getattr__ turns one into the usual
@@ -39,6 +40,34 @@ def meshArray(mesh, name):
     if value is None or not len(value):
         return None
     return np.asarray(value)
+
+STRIP_RESTART = (0xFFFF, 0xFFFFFFFF)
+
+
+def triangulate(indices, shape):
+    """Index buffer -> (n, 3) triangle list. Strips restart on 0xFFFF / 0xFFFFFFFF."""
+    import numpy as np
+    if shape in (noesis.RPGEO_TRIANGLE_STRIP, noesis.RPGEO_TRIANGLE_STRIP_FLIPPED):
+        tris, strip = [], []
+        flip = 1 if shape == noesis.RPGEO_TRIANGLE_STRIP_FLIPPED else 0
+        for v in list(indices) + [0xFFFF]:
+            if v in STRIP_RESTART:
+                for i in range(len(strip) - 2):
+                    a, b, c = strip[i], strip[i + 1], strip[i + 2]
+                    if a == b or b == c or a == c:
+                        continue
+                    tris.append((a, b, c) if (i + flip) % 2 == 0 else (b, a, c))
+                strip = []
+            else:
+                strip.append(v)
+        return np.array(tris, dtype=np.uint32).reshape(-1, 3)
+    if shape == noesis.RPGEO_TRIANGLE_FAN:
+        idx = list(indices)
+        return np.array([(idx[0], idx[i], idx[i + 1]) for i in range(1, len(idx) - 1)],
+                        dtype=np.uint32).reshape(-1, 3)
+    idx = np.array(indices, dtype=np.uint32)
+    return idx[:len(idx) - len(idx) % 3].reshape(-1, 3)
+
 
 class Context:
     def __init__(self):
