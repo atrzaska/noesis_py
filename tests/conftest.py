@@ -24,3 +24,22 @@ def rpg():
     import rapi
 
     return rapi.rpgCreateContext()
+
+
+@pytest.fixture
+def clean_state():
+    """Run with no registered handlers/tools and restore the global state afterwards."""
+    import noesis
+    import rapi
+
+    state = noesis.this
+    saved = (list(state.plugins), list(state.tools), dict(state.invokedOptions), rapi.this.outputName)
+    state.plugins.clear()
+    state.tools.clear()
+    state.invokedOptions.clear()
+    rapi.this.outputName = None
+    yield state
+    state.plugins[:], state.tools[:] = saved[0], saved[1]
+    state.invokedOptions.clear()
+    state.invokedOptions.update(saved[2])
+    rapi.this.outputName = saved[3]

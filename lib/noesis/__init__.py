@@ -2,6 +2,18 @@ import sys
 import struct
 import math
 from noesis.Handler import Handler
+from noesis.host import (logOutput, logError, logFlush, logPopup, doException, register,
+    setHandlerTypeCheck, setHandlerLoadModel, setHandlerWriteModel, setHandlerWriteAnim,
+    setHandlerLoadRGBA, setHandlerWriteRGBA, setHandlerExtractArc, setTypeExportOptions,
+    setTypeSharedModelFlags, disableFormatByDescription, getFormatExtensionFlags,
+    isSupportedFileExtension, fileIsLoadable, addOption, optWasInvoked, optGetArg, registerTool,
+    checkToolMenuItem, setToolFlags, getToolFlags, setToolSubMenuName, setToolVisibleCallback,
+    registerCleanupFunction, getMainPath, getOpenPreviewFile, getSelectedFile, getSelectedDirectory,
+    setSelectedDirectory, getScenesPath, getPluginsPath, getAPIVersion, getWindowHandle, userPrompt,
+    messagePrompt, pumpModalStatus, clearModalStatus, openFile, openAndRemoveTempFile,
+    loadImageRGBA, saveImageRGBA, nativeYield, getResourceHandle, isPreviewModuleRAPIValid,
+    setPreviewModuleRAPI, openDataViewer, closeDataViewer, getDataViewerSetting,
+    setDataViewerSetting)
 from noesis.AllocType import (dangle, allocType, allocBytes, getFloat16, encodeFloat16, bsReadBytes,
     bsReadBits, bsReadRevBits, bsReadBool, bsReadByte, bsReadUByte, bsReadShort, bsReadUShort,
     bsReadInt, bsReadUInt, bsReadInt64, bsReadUInt64, bsReadFloat, bsReadDouble, bsReadUInt24,
@@ -315,9 +327,11 @@ this.modules = {}  # instantiateModule handle -> saved rapi state
 this.nextModuleHandle = 1
 this.rapiStack = []  # pushRAPIContext / setModuleRAPI
 this.storedRapi = None
-
-def addOption(handle, option, description, flags):
-    return handle.addOption(option, description, flags)
+this.tools = []  # registerTool
+this.cleanupFunctions = []  # registerCleanupFunction
+this.invokedOptions = {}  # command-line options: name -> argument (None for flags)
+this.selectedFile = None  # getSelectedFile for tools
+this.application = None  # the running NoesisApplication (openFile)
 
 def anglesALerp(noeAngles, other, degrees):
     logNotImplementedMethod('anglesALerp', locals())
@@ -435,9 +449,6 @@ def bezierTangent3D(*args):
 def bilinLerp(*args):
     logNotImplementedMethod('bilinLerp', locals())
 
-def checkToolMenuItem(*args):
-    logNotImplementedMethod('checkToolMenuItem', locals())
-
 def constLerp(*args):
     logNotImplementedMethod('constLerp', locals())
 
@@ -450,56 +461,17 @@ def cubicLerp(*args):
 def deinterleaveBytes(*args):
     logNotImplementedMethod('deinterleaveBytes', locals())
 
-def disableFormatByDescription(*args):
-    logNotImplementedMethod('disableFormatByDescription', locals())
-
-def doException(text):
-    raise RuntimeError(text)
-
 def encodeMFFP(*args):
     logNotImplementedMethod('encodeMFFP', locals())
-
-def fileIsLoadable(*args):
-    logNotImplementedMethod('fileIsLoadable', locals())
 
 def freeModule(handle):
     this.modules.pop(handle, None)
 
-def getAPIVersion(*args):
-    logNotImplementedMethod('getAPIVersion', locals())
-
 def getCharSplineSet(char):
     logNotImplementedMethod('getCharSplineSet', locals())
 
-def getFormatExtensionFlags(extension):
-    logNotImplementedMethod('getFormatExtensionFlags', locals())
-
-def getMainPath(*args):
-    logNotImplementedMethod('getMainPath', locals())
-
 def getMFFP(uint):
     logNotImplementedMethod('getMFFP', locals())
-
-def getOpenPreviewFile(*args):
-    logNotImplementedMethod('getOpenPreviewFile', locals())
-
-def getPluginsPath(*args):
-    logNotImplementedMethod('getPluginsPath', locals())
-
-def getScenesPath():
-    logNotImplementedMethod('getScenesPath', locals())
-
-def getSelectedDirectory():
-    logNotImplementedMethod('getSelectedDirectory', locals())
-
-def getSelectedFile():
-    logNotImplementedMethod('getSelectedFile', locals())
-
-def getToolFlags(*args):
-    logNotImplementedMethod('getToolFlags', locals())
-
-def getWindowHandle():
-    logNotImplementedMethod('getWindowHandle', locals())
 
 def hermiteLerp(*args):
     logNotImplementedMethod('hermiteLerp', locals())
@@ -511,27 +483,8 @@ def instantiateModule():
     this.modules[handle] = (None, None, None, None)
     return handle
 
-def isPreviewModuleRAPIValid():
-    logNotImplementedMethod('isPreviewModuleRAPIValid', locals())
-
 def linLerp(*args):
     logNotImplementedMethod('linLerp', locals())
-
-def loadImageRGBA(path):
-    logNotImplementedMethod('loadImageRGBA', locals())
-
-def logError(*args):
-    logNotImplementedMethod('logError', locals())
-
-def logFlush(*args):
-    logNotImplementedMethod('logFlush', locals())
-
-def logOutput(*args):
-    logNotImplementedMethod('logOutput', locals())
-
-def logPopup():
-    # this should open the debug window, but we're just using console output
-    pass
 
 def mat43Add(noeMat43, other):
     m00 = noeMat43[0][0] + other[0][0]
@@ -983,26 +936,11 @@ def mat44Validate(noeMat44):
     for vec in mat44:
         vec4Validate(vec)
 
-def messagePrompt(message):
-    print(message)
-
 def morton2D(*args):
     logNotImplementedMethod('morton2D', locals())
 
 def nextPow2(*args):
     logNotImplementedMethod('nextPow2', locals())
-
-def openAndRemoveTempFile(path):
-    logNotImplementedMethod('openAndRemoveTempFile', locals())
-
-def openFile(path):
-    logNotImplementedMethod('openFile', locals())
-
-def optGetArg(name):
-    logNotImplementedMethod('optGetArg', locals())
-
-def optWasInvoked(name):
-    logNotImplementedMethod('optWasInvoked', locals())
 
 def planeFromPoints(*args):
     logNotImplementedMethod('planeFromPoints', locals())
@@ -1126,42 +1064,6 @@ def quatValidate(noeQuat):
     validateListType(quat, Number)
     noeQuat.quat = tuple(toFloat32(v) for v in quat)
 
-def register(name, fileType):
-    # fileType may list several extensions ('.obj;.obc'); NoesisApplication splits it
-    handler = Handler(name, fileType)
-    this.plugins.append(handler)
-    return handler
-
-def registerCleanupFunction(callback):
-    logNotImplementedMethod('registerCleanupFunction', locals())
-
-def registerTool(name, callback, description):
-    logNotImplementedMethod('registerTool', locals())
-
-def saveImageRGBA(*args):
-    logNotImplementedMethod('saveImageRGBA', locals())
-
-def setHandlerExtractArc(handle, callback):
-    handle.extractArc = callback
-
-def setHandlerLoadModel(handle, callback):
-    handle.loadModel = callback
-
-def setHandlerLoadRGBA(handle, callback):
-    handle.loadRGBA = callback
-
-def setHandlerTypeCheck(handle, callback):
-    handle.checkType = callback
-
-def setHandlerWriteAnim(handle, callback):
-    handle.writeAnim = callback
-
-def setHandlerWriteModel(handle, callback):
-    handle.writeModel = callback
-
-def setHandlerWriteRGBA(handle, callback):
-    handle.writeRGBA = callback
-
 def setModuleRAPI(handle):
     """Make rapi act on the module's state; a negative handle switches back to the state before
     the first switch."""
@@ -1204,52 +1106,8 @@ def _restoreRapi(saved):
     import rapi
     rapi.this.inputName, rapi.this.outputName, rapi.this.lastCheckedName, rapi.this.context = saved
 
-def setPreviewModuleRAPI():
-    logNotImplementedMethod('setPreviewModuleRAPI', locals())
-
-def setToolFlags(handle, flags):
-    logNotImplementedMethod('setToolFlags', locals())
-
-def setToolVisibleCallback(handle, callback):
-    handle.toolVisibleCallback = callback
-
-def setTypeExportOptions(*args):
-    logNotImplementedMethod('setTypeExportOptions', locals())
-
 def triLerp(*args):
     logNotImplementedMethod('triLerp', locals())
-
-def userPrompt(userValType, title, prompt, defaultValue, validationHandler):
-    # Console stand-in for Noesis' prompt dialog. Returns None on cancel (EOF)
-    # and the default when stdin is not interactive.
-    if not sys.stdin or not sys.stdin.isatty():
-        answer = defaultValue
-    else:
-        while True:
-            try:
-                answer = input('%s: %s [%s] ' % (title, prompt, '' if defaultValue is None else defaultValue))
-            except EOFError:
-                return None
-            if answer == '':
-                answer = defaultValue
-            if validationHandler is not None and answer is not None:
-                error = validationHandler(answer)
-                if error:
-                    print(error)
-                    continue
-            break
-    if answer is None:
-        return None
-    try:
-        if userValType == NOEUSERVAL_INT:
-            return int(answer)
-        if userValType == NOEUSERVAL_FLOAT:
-            return float(answer)
-        if userValType == NOEUSERVAL_BOOL:
-            return str(answer).lower() in ('1', 'true', 'yes', 'y')
-    except ValueError:
-        return None
-    return answer
 
 def validateListType(list, types):
     for obj in list:

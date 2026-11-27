@@ -122,3 +122,30 @@ def flipRGBA32(data, width, height, horizontal, vertical):
     if vertical:
         img = img[::-1]
     return np.ascontiguousarray(img).tobytes()
+
+
+def _buffer(data, message="Invalid bytes/array type specified."):
+    """The bytes of a buffer-interface argument (RuntimeError `message` otherwise)."""
+    if data is None or isinstance(data, str):
+        raise RuntimeError(message)
+    try:
+        return memoryview(data).cast('B')
+    except TypeError:
+        raise RuntimeError(message)
+
+
+def tgaFromRGBA32(data, width, height):
+    """rapi.imageGetTGAFromRGBA32: an uncompressed 32-bit bottom-up TGA (BGRA)."""
+    if width < 1 or height < 1:
+        raise RuntimeError("Bad params.")
+    src = _buffer(data)
+    row = width * 4
+    if len(src) < row * height or width > 0xffff or height > 0xffff:
+        raise RuntimeError("Error creating TGA from RGBA32.")
+    header = bytearray(18)
+    header[2] = 2
+    header[12:14] = width.to_bytes(2, 'little')
+    header[14:16] = height.to_bytes(2, 'little')
+    header[16] = 32
+    img = np.frombuffer(src[:row * height], dtype=np.uint8).reshape(height, width, 4)
+    return header + bytearray(img[::-1, :, [2, 1, 0, 3]].tobytes())

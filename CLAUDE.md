@@ -20,6 +20,7 @@ direnv allow                    # loads .envrc: adds ./bin to PATH, ./pip to PYT
 setup                           # bin/setup: pip3 install -r requirements.txt -t pip, then applies PyOpenGL patch
 noesis ~/Desktop/model.pmx      # bin/noesis: runs python3 lib/NoesisApplication.py "$@"
 noesis a.pmx b.pmd              # multiple models load into one scene
+noesis model.pmx -pmxvmd m.vmd  # plugin options (noesis.addOption) as -name [arg]; no file lists them
 DEBUG=true noesis model.pmx     # logs every not-yet-implemented API method that gets called
 SCALE=2 noesis model.pmx        # 2x window size
 cleanup                         # bin/cleanup: removes all *.pyc and .DS_Store
@@ -70,6 +71,13 @@ resolved because `lib/` is the working dir when `bin/noesis` runs.
   gratuitously** — the file header warns it is integrated with the (would-be) native module and
   changing class shapes breaks plugin compatibility.
 
+Host functions live in `lib/noesis/host.py` (registration with int handles, options, tools,
+prompts, paths) and `lib/rapi/host.py` (file names, paired files, textures, archives, audio, tool
+global data); `lib/rapi/bones.py`/`anim.py` port multiplyBones/createBoneMap/getFlatWeights/
+mergeKeyFramedFloats from the engine. `lib/util/textures.py` loads/saves textures through the
+registered image handlers, else built-in readers (PNG/JPEG/BMP/TGA/GIF via pygame, DDS) and
+writers (PNG, TGA, BMP, DDS).
+
 `lib/util/` holds non-API helpers, notably `logNotImplementedMethod(name, args)` which prints only
 when `DEBUG=true` — every stub calls it so you can see what a given plugin actually needs.
 
@@ -78,9 +86,12 @@ when `DEBUG=true` — every stub calls it so you can see what a given plugin act
    third-party plugins; searched first so they win) and `lib/plugins/`, puts both folders on
    `sys.path` (like Noesis' `plugins/python`, so plugins can import sibling helper packages), imports
    each `fmt_*.py`, and calls its `registerNoesisTypes()`.
-2. For each CLI file, `loadFile` takes the handlers registered for the extension (`;`-separated
-   formats allowed), and — like Noesis — uses the first whose `checkType(data)` accepts the data,
-   then calls its `loadModel(data, mdlList)`. `noesis.userPrompt` asks on the console (default when
+2. Command-line tokens are split into files and plugin options (`splitArgs`/`parseOptions`: an
+   option registered with `OPTFLAG_WANTARG` takes the next token), which `noesis.optWasInvoked`/
+   `optGetArg` read. For each file, `loadFile` takes the handlers registered for the extension
+   (`;`-separated formats allowed), and — like Noesis — uses the first whose `checkType(data)`
+   accepts the data (or the one it defers to with `rapi.deferToOtherHandler`), then calls its
+   `loadModel(data, mdlList)`. `noesis.userPrompt` asks on the console (default when
    stdin is not a TTY); `rapi.setPreviewOption` values are kept for the viewer (`setAnimSpeed`).
 3. `lib/NoesisViewer.py` opens a pygame + PyOpenGL window and builds a `lib/NoesisLoader.py` per
    model: numpy vertex arrays per mesh (strips triangulated, bone indices mapped through the mesh's
