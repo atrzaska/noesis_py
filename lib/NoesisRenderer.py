@@ -620,7 +620,7 @@ class Renderer:
         return self.target
 
     def renderScene(self, size, view, proj, state, loaders, shadow=None, skeletons=()):
-        """Renders the models (NoesisLoaders, prepared with prepare()) into the target: the
+        """Renders the models (NoesisLoaders, made with render(renderer)) into the target: the
         shadow map (with `shadow`, a NoesisShadows.ShadowFit), each model's meshes in Noesis'
         draw order with their next passes, the lightmap passes, or the wireframe; the skeletons
         ((joint positions, parents) each) on top. Returns the Target."""

@@ -372,6 +372,9 @@ class NoesisViewer:
     def frame(self):
         """One window frame: advance, render, save a screenshot if asked, show it with the
         overlays."""
+        # first: before the window shows (or while it is hidden) wgpu cancels the draw here
+        # (DrawCancelled, which rendercanvas takes), and nothing has changed yet
+        surface = self.context.get_current_texture()
         t = time.perf_counter()
         seconds = min(t - self.lastFrame, 0.25)
         self.lastFrame = t
@@ -391,7 +394,7 @@ class NoesisViewer:
         self.overlays.draw(layer, self.size)
         mouse = (self.mouse[0] * scale, self.mouse[1] * scale) if self.mouse is not None else None
         self.help.draw(layer, self.size, mouse)
-        self.renderer.present(self.context.get_current_texture(), self.surfaceFormat, layer)
+        self.renderer.present(surface, self.surfaceFormat, layer)
 
     def call(self):
         self.setupDevice()
