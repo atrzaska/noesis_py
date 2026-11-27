@@ -1,10 +1,19 @@
-Known gaps (checked 2026-11-16 against master; signatures against NoesisPython.dll via
-openoesis' spec/api.json):
+Known gaps (checked 2026-11-27 on official-api against openoesis' spec/api.json, the
+NoesisPython.dll function list):
 
-- API signatures: 128 stubs still take *args, 176 functions of the current API don't exist,
-  and 9 take fewer arguments than the DLL allows: rapi.swapEndianArray, imageDecodeRawPal,
-  imageNormalMapFromHeightMap, imageFromMortonOrder, imageKernelProcess, decryptAES,
-  loadTexByHandler, rpgSetUVScaleBias, rpgBindUserDataBuffer.
+- noesis: 267 official functions, 0 stubs; 37 missing, all hardware/UI ones (usb*, com*,
+  desktopCap*, VR menu, debugger, jaguar*Disassemble) and saveImageFromTexture.
+- rapi: 318 official functions, 118 stubs, 79 missing. The stubs are rpgeo model building
+  (rpgSetOption/rpgGetOption, rpgOptimize, morphs, imm*, normals/tangents generation,
+  rpgSkinPreconstructedVertsToBones, ...), console data decoders (decodePSPVert, unpackPS2VIF,
+  decompressEdgeIndices, decodeNormals32, dataToIntList, ...), some image functions (DXT
+  encoding, palettes, morton order, 360/PS2/PSP (un)tiling, blur, normal maps) and
+  decompressors (Puff, Blast, FPK, LZO2, LZHMelt, XMemLZX). Missing: ASTC/ETC/PICA200 codecs,
+  console tile/tiling helpers, ELF loader, LZJag/SegaChanSA/RNC/Huffman, rpgBindUVXBuffer,
+  rpgConstructModelAndSort.
+- Committed rpgeo meshes keep the whole bound buffers (rapi/Context.py); exporter.py turns them
+  into what Noesis builds for writers, but plugins reading mesh.positions etc. after
+  rpgConstructModel still get noesis_py's lazy tuples, not NoeVec3/NoeVertWeight lists.
 - rapi.setPreviewOption("setAngOfs", "0 180 0") (default preview rotation) is stored but the
   viewer only applies setAnimSpeed.
 - rpgSetStripEnder is a stub: strips restart only on 0xFFFF / 0xFFFFFFFF.

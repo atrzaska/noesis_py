@@ -8,7 +8,7 @@ from OpenGL.GL import *
 import noesis
 from NoesisLoader import NoesisLoader
 from NoesisCamera import OrbitCamera, boundingSphere
-from NoesisPreviewOptions import PreviewOptions
+from NoesisPreviewOptions import PreviewFile  # noqa: F401 (the viewer's file type)
 
 SCALE = int(os.getenv('SCALE', '1'))
 WIDTH = 1280 * SCALE
@@ -26,31 +26,6 @@ HELP = """Controls:
   F2 next model    m  draw all models               b      background colour
   [ ] exposure down/up           \\ exposure 1      F12    screenshot
   esc              quit"""
-
-
-class PreviewFile:
-    """One loaded file: its models and the preview options its load left
-    (NoesisPreviewOptions.PreviewOptions)."""
-
-    def __init__(self, path, models, options=None):
-        self.path = path
-        self.directory = os.path.dirname(os.path.abspath(path))
-        self.models = models
-        self.options = options or PreviewOptions()
-        #: the model shown when the file has several (F2 cycles, as Noesis' "Cycle sub-models")
-        self.selected = 0
-        self.loaders = []
-
-    def shown(self, drawAll=False):
-        """Indices of the models drawn: the selected one, or all with drawAllModels (or the
-        viewer's "Draw all models")."""
-        if drawAll or self.options.flag("drawAllModels"):
-            return list(range(len(self.loaders)))
-        return [self.selected] if self.loaders else []
-
-    def animated(self, index):
-        """Models drawn but not selected stay in their bind pose without animateAllModels."""
-        return index == self.selected or self.options.flag("animateAllModels")
 
 
 class ViewState:

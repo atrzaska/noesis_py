@@ -6,7 +6,33 @@ import sys
 import noesis
 import inc_noesis
 import rapi.pvr
+import rapi.image
+from rapi.imageops import (imageDecodeRaw, imageDecodeDXT, imageDecodeRawPal, imageApplyPalette,
+    imageEncodeRaw, imageFlipRGBA32, imageResample, imageResampleBox, imageResampleNearest,
+    imageResampleBicubic, imageScaleRGBA32, imageBlit32, imageOpaqueAlphaRGBA32,
+    imageSwapChannelRGBA32, imageCopyChannelRGBA32, imageShiftUpTo8, imageToLinear, imageToGamma,
+    imageNormalSwizzle, imageExpandU8Normals, imagePackU8Normals, imageGetDDSFromDXT,
+    imageGetTGAFromRGBA32, imageWritePNGBuffer,
+    imageInterpolatedSample, imageKernelProcess, imageGetTexRGBAFloat)
+from rapi.decomp import (decompInflate, getInflatedSize, compressDeflate, decompLZMA, decompLZ4,
+    decompLZO, decompPRS, getPRSSize, decompLZNT1, getLZNT1Size, decompLZS01)
 from rapi.Context import Context
+from rapi.crypto import decryptAES, encryptAES
+from rapi.audio import decodeADPCMBlock, decodeXboxADPCMBlock
+from rapi.splines import splineToMeshBuffers
+from rapi.mathfn import swapEndianArray, beckmannToBlinnPhong, blinnPhongToBeckmann
+from rapi.host import (getInputName, getOutputName, getLastCheckedName, checkFileExt,
+    getLocalFileName, getExtensionlessName, getDirForFilePath, checkFileExists, loadIntoByteArray,
+    loadPairedFile, loadPairedFileOptional, loadPairedFileGetPath, lastCheckedPartialChecksum,
+    imageGetTexRGBA, loadTexByHandler, loadExternalTex, loadFileOnTexturePaths, loadMdlTextures,
+    deferToOtherHandler, callExtensionMethod, noesisIsExporting, isGeometryTarget,
+    exportArchiveFileGetName, exportArchiveFileCheck, exportArchiveFile, createPCMWaveHeader,
+    writePCMWaveFile, setDeferredAnims, getDeferredAnims, toolLoadGData, toolSetGData,
+    toolFreeGData, toolGetLoadedModelCount, toolGetLoadedModel, toolSetSelectedModelIndex,
+    toolExportGData, parseInstanceOptions, processCommands, simulateDragAndDrop, forcePreviewAnimUI,
+    getInternalViewData, setInternalViewData)
+from rapi.bones import (multiplyBones, createBoneMap, getFlatWeights)
+from rapi.anim import (mergeKeyFramedFloats)
 from util import logNotImplementedMethod
 
 # state
@@ -14,6 +40,15 @@ from util import logNotImplementedMethod
 this = sys.modules[__name__]
 this.context = None
 this.lastCheckedName = None
+this.inputName = None  # the file being loaded (getInputName)
+this.outputName = None  # the file being written (getOutputName)
+this.exporting = False  # true while a write handler runs (noesisIsExporting)
+this.deferral = None  # deferToOtherHandler request: (handler name, data or None)
+this.deferredAnims = []  # setDeferredAnims
+this.exportDir = None  # archive extraction folder (exportArchiveFile), None when not extracting
+this.extensionMethods = {}  # callExtensionMethod: name -> callable
+this.gdata = None  # toolLoadGData/toolSetGData models
+this.gdataSelected = 0
 this.previewOptions = {}
 
 UNPACK_DTYPES = {
@@ -28,24 +63,6 @@ UNPACK_DTYPES = {
     noesis.RPGEODATA_DOUBLE: '<f8',
 }
 
-def callExtensionMethod(method, *args):
-    logNotImplementedMethod('callExtensionMethod', locals())
-
-def checkFileExists(path):
-    return os.path.isfile(path)
-
-def checkFileExt(*args):
-    logNotImplementedMethod('checkFileExt', locals())
-
-def compressDeflate(*args):
-    logNotImplementedMethod('compressDeflate', locals())
-
-def createBoneMap(*args):
-    logNotImplementedMethod('createBoneMap', locals())
-
-def createPCMWaveHeader(size, bitrate, samplerate, channelcount):
-    logNotImplementedMethod('createPCMWaveHeader', locals())
-
 def createProceduralAnim(bones, animations, numFrames):
     logNotImplementedMethod('createProceduralAnim', locals())
 
@@ -57,9 +74,6 @@ def dataToFloatList(*args):
 
 def dataToIntList(data, size, rpgeodataType, endianess):
     logNotImplementedMethod('dataToIntList', locals())
-
-def decodeADPCMBlock(data, bitsPerSample, numSamplesToDecode, lshift, filter, filterTable0, filterTable1, listOf2PreviousSamples, bitOffset, bitStride, sampleScale):
-    logNotImplementedMethod('decodeADPCMBlock', locals())
 
 def decodeNormals32(normals, stride, xBits, yBits, zBits, endianness):
     logNotImplementedMethod('decodeNormals32', locals())
@@ -76,26 +90,11 @@ def decompBlast(*args):
 def decompFPK(*args):
     logNotImplementedMethod('decompFPK', locals())
 
-def decompInflate(sourceBytes, destinationSize, windowSize = 0):
-    logNotImplementedMethod('decompInflate', locals())
-
-def decompLZ4(*args):
-    logNotImplementedMethod('decompLZ4', locals())
-
 def decompLZHMelt(data, size):
     logNotImplementedMethod('decompLZHMelt', locals())
 
-def decompLZO(*args):
-    logNotImplementedMethod('decompLZO', locals())
-
 def decompLZO2(*args):
     logNotImplementedMethod('decompLZO2', locals())
-
-def decompLZS01(*args):
-    logNotImplementedMethod('decompLZS01', locals())
-
-def decompPRS(data, size):
-    logNotImplementedMethod('decompPRS', locals())
 
 def decompPuff(*args):
     logNotImplementedMethod('decompPuff', locals())
@@ -106,74 +105,12 @@ def decompressEdgeIndices(*args):
 def decompXMemLZX(*args):
     logNotImplementedMethod('decompXMemLZX', locals())
 
-def decryptAES(data, key):
-    logNotImplementedMethod('decryptAES', locals())
-
-def exportArchiveFile(filename, data):
-    logNotImplementedMethod('exportArchiveFile', locals())
-
-def exportArchiveFileCheck(*args):
-    logNotImplementedMethod('exportArchiveFileCheck', locals())
-
-def getDeferredAnims():
-    logNotImplementedMethod('getDeferredAnims', locals())
-
-def getDirForFilePath(path):
-    return os.path.dirname(os.path.abspath(path)) + "/"
-
-def getExtensionlessName(path):
-    return os.path.splitext(path)[0]
-
-def getFlatWeights(*args):
-    logNotImplementedMethod('getFlatWeights', locals())
-
-def getInflatedSize(*args):
-    logNotImplementedMethod('getInflatedSize', locals())
-
-def getInputName():
-    logNotImplementedMethod('getInputName', locals())
-
-def getLastCheckedName():
-    return this.lastCheckedName
-
-def getLocalFileName(path):
-    return os.path.basename(path)
-
 def getLZHMeltSize(*args):
     logNotImplementedMethod('getLZHMeltSize', locals())
-
-def getOutputName():
-    logNotImplementedMethod('getOutputName', locals())
-
-def getPRSSize(*args):
-    logNotImplementedMethod('getPRSSize', locals())
-
-def imageApplyPalette(data, width, height, palette, numberOfPaletteEntries):
-    logNotImplementedMethod('imageApplyPalette', locals())
-
-def imageBlit32(destinationData, destinationWidth, destinationHeight, destinationXOffset, destinationYOffset, sourceData, sourceEidth, sourceHeight, sourceXOoffset, sourceYOffset, destStride = 0, sourceStride = 0):
-    logNotImplementedMethod('imageBlit32', locals())
-
-def imageDecodeDXT(data, width, height, format, *args):
-    import rapi.image
-    result = rapi.image.decodeDXT(data, width, height, format)
-    if result is None:
-        logNotImplementedMethod('imageDecodeDXT', locals())
-    return result
 
 def imageDecodePVRTC(data, width, height, bitsPerPixel, decodeFlags = 0):
     # TODO: not a real decode yet: returns a 1/8-size image of the blocks' colour A (see TODO)
     return pvr.decode(data, width, height, bitsPerPixel)
-
-def imageDecodeRaw(data, width, height, paletteFormat, *args):
-    import rapi.image
-    result = rapi.image.decodeRaw(data, width, height, paletteFormat)
-    if result is None:
-        logNotImplementedMethod('imageDecodeRaw', locals())
-    return result
-
-def imageDecodeRawPal(data, palette, width, height, unk8, paletteFormat):
-    logNotImplementedMethod('imageDecodeRawPal', locals())
 
 def imageDXTRemoveFlatFractionBlocks(*args):
     logNotImplementedMethod('imageDXTRemoveFlatFractionBlocks', locals())
@@ -181,54 +118,20 @@ def imageDXTRemoveFlatFractionBlocks(*args):
 def imageEncodeDXT(data, sourcePixelStrideInBytes, width, height, encodeFormat):
     logNotImplementedMethod('imageEncodeDXT', locals())
 
-def imageEncodeRaw(data, width, height, paletteFormat):
-    logNotImplementedMethod('imageEncodeRaw', locals())
-
-def imageFlipRGBA32(data, width, height, horizontalFlip, verticalFlip):
-    import rapi.image
-    return rapi.image.flipRGBA32(data, width, height, horizontalFlip, verticalFlip)
-
 def imageFromMortonOrder(data, width, height, dxtBlockBytes):
     logNotImplementedMethod('imageFromMortonOrder', locals())
 
 def imageGaussianBlur(data, width, height, unk_2_0):
     logNotImplementedMethod('imageGaussianBlur', locals())
 
-def imageGetDDSFromDXT(data, width, height, mipCount, dxtFourccFormat):
-    logNotImplementedMethod('imageGetDDSFromDXT', locals())
-
 def imageGetPalette(data, exportWidth, exportHeight, unk_16, null_0, null_1):
     logNotImplementedMethod('imageGetPalette', locals())
-
-def imageGetTexRGBA(srcTex):
-    logNotImplementedMethod('imageGetTexRGBA', locals())
-
-def imageGetTGAFromRGBA32(*args):
-    logNotImplementedMethod('imageGetTGAFromRGBA32', locals())
-
-def imageInterpolatedSample(*args):
-    logNotImplementedMethod('imageInterpolatedSample', locals())
-
-def imageKernelProcess(destinationImage, width, height, bytesPerPixel, kernelMethod):
-    logNotImplementedMethod('imageKernelProcess', locals())
 
 def imageMedianCut(*args):
     logNotImplementedMethod('imageMedianCut', locals())
 
 def imageNormalMapFromHeightMap(data, width, height, unk_2_0, unk_1_0):
     logNotImplementedMethod('imageNormalMapFromHeightMap', locals())
-
-def imageNormalSwizzle(*args):
-    logNotImplementedMethod('imageNormalSwizzle', locals())
-
-def imageResample(data, width, height, exportWidth, exportHeight):
-    logNotImplementedMethod('imageResample', locals())
-
-def imageResampleBox(mipPix, lastMipW, lastMipH, mipW, mipH):
-    logNotImplementedMethod('imageResampleBox', locals())
-
-def imageScaleRGBA32(data, colorScale, width, height, unk):
-    logNotImplementedMethod('imageScaleRGBA32', locals())
 
 def imageToMortonOrder(sourceImageArray, width, height, bytesPerPixel = None, length = None, additionalFlags = None):
     logNotImplementedMethod('imageToMortonOrder', locals())
@@ -425,48 +328,6 @@ def immVertexX(*args):
 def immVertMorphIndex(*args):
     logNotImplementedMethod('immVertMorphIndex', locals())
 
-def isGeometryTarget():
-    logNotImplementedMethod('isGeometryTarget', locals())
-
-def loadExternalTex(texName):
-    logNotImplementedMethod('loadExternalTex', locals())
-
-def loadFileOnTexturePaths(*args):
-    logNotImplementedMethod('loadFileOnTexturePaths', locals())
-
-def loadIntoByteArray(path):
-    handle = open(path, "rb")
-    data = handle.read()
-    handle.close()
-    return data
-
-def loadMdlTextures(*args):
-    logNotImplementedMethod('loadMdlTextures', locals())
-
-def loadPairedFile(name, extension):
-    logNotImplementedMethod('loadPairedFile', locals())
-
-def loadPairedFileGetPath(*args):
-    logNotImplementedMethod('loadPairedFileGetPath', locals())
-
-def loadPairedFileOptional(*args):
-    logNotImplementedMethod('loadPairedFileOptional', locals())
-
-def loadTexByHandler(data, type):
-    logNotImplementedMethod('loadTexByHandler', locals())
-
-def mergeKeyFramedFloats(xyz):
-    logNotImplementedMethod('mergeKeyFramedFloats', locals())
-
-def multiplyBones(bones):
-    logNotImplementedMethod('multiplyBones', locals())
-
-def noesisIsExporting(*args):
-    logNotImplementedMethod('noesisIsExporting', locals())
-
-def processCommands(*args):
-    logNotImplementedMethod('processCommands', locals())
-
 def rpgBindBoneIndexBuffer(data, type, stride, count):
     return rpgBindBoneIndexBufferOfs(data, type, stride, 0, count)
 
@@ -658,9 +519,6 @@ def rpgSmoothTangents():
 def rpgUnifyBinormals(unk_1):
     logNotImplementedMethod('rpgUnifyBinormals', locals())
 
-def setDeferredAnims(anims):
-    logNotImplementedMethod('setDeferredAnims', locals())
-
 def setPreviewOption(key, value):
     # Stored for the viewer (e.g. "setAnimSpeed" -> frames per second).
     this.previewOptions[key] = value
@@ -669,40 +527,8 @@ def getPreviewOption(key, default=None):
     # noesis_py only: lets the viewer read options set by the loading plugin
     return this.previewOptions.get(key, default)
 
-def simulateDragAndDrop(fileName):
-    logNotImplementedMethod('simulateDragAndDrop', locals())
-
-def splineToMeshBuffers(spline, tmat, unk_1, unk_0_05, unk_3_0, unk_2):
-    logNotImplementedMethod('splineToMeshBuffers', locals())
-
-def swapEndianArray(bytes, unk2):
-    logNotImplementedMethod('swapEndianArray', locals())
-
-def toolExportGData(savePath, unk_empty):
-    logNotImplementedMethod('toolExportGData', locals())
-
-def toolFreeGData():
-    logNotImplementedMethod('toolFreeGData', locals())
-
-def toolGetLoadedModel(*args):
-    logNotImplementedMethod('toolGetLoadedModel', locals())
-
-def toolGetLoadedModelCount(*args):
-    logNotImplementedMethod('toolGetLoadedModelCount', locals())
-
-def toolLoadGData(*args):
-    logNotImplementedMethod('toolLoadGData', locals())
-
-def toolSetGData(models):
-    logNotImplementedMethod('toolSetGData', locals())
-
 def unpackPS2VIF(*args):
     logNotImplementedMethod('unpackPS2VIF', locals())
-
-def writePCMWaveFile(*args):
-    logNotImplementedMethod('writePCMWaveFile', locals())
-
-# private
 
 def setLastCheckedName(name):
     this.lastCheckedName = name

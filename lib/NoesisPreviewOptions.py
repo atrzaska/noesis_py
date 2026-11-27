@@ -14,6 +14,8 @@ When the engine clears them:
   (18003d3c0 via 180050a00);
 - ONE_SHOT are flags the preview consumes (reads and clears) once the file has loaded (180113680).
 """
+import os
+
 import numpy as np
 
 # the engine's option names (180059b00) and NoesisPython's own two, in their canonical spelling
@@ -180,3 +182,28 @@ def previewAngles(a):
         r[i, i], r[i, j], r[j, i], r[j, j] = c, s, -s, c
         m = r @ m
     return m
+
+
+class PreviewFile:
+    """One loaded file: its models and the preview options its load left
+    (NoesisPreviewOptions.PreviewOptions)."""
+
+    def __init__(self, path, models, options=None):
+        self.path = path
+        self.directory = os.path.dirname(os.path.abspath(path))
+        self.models = models
+        self.options = options or PreviewOptions()
+        #: the model shown when the file has several (F2 cycles, as Noesis' "Cycle sub-models")
+        self.selected = 0
+        self.loaders = []
+
+    def shown(self, drawAll=False):
+        """Indices of the models drawn: the selected one, or all with drawAllModels (or the
+        viewer's "Draw all models")."""
+        if drawAll or self.options.flag("drawAllModels"):
+            return list(range(len(self.loaders)))
+        return [self.selected] if self.loaders else []
+
+    def animated(self, index):
+        """Models drawn but not selected stay in their bind pose without animateAllModels."""
+        return index == self.selected or self.options.flag("animateAllModels")

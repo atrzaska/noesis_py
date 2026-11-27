@@ -1,0 +1,5 @@
+#!/usr/bin/env sh
+# Runs the API tests (tests/) with pytest, which `setup` installs into ./pip
+# (requirements.txt). Extra arguments go to pytest: bin/test tests/test_noetests.py -x
+cd "$(dirname "$0")/.." || exit 1
+PYTHONPATH="./pip:$PYTHONPATH" exec python3 -m pytest -q tests "$@"
