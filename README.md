@@ -33,6 +33,21 @@ On a screenshot you can see a PMX model loaded with `fmt_MikuMikuDance_pmx.py` n
 
 List of models loaded depends on available plugins.
 
+# Bundled formats
+
+`lib/plugins/` holds the bundled plugins: model formats (PMX/PMD, Metasequoia, NIF, Quake 2
+BSP, ...) and, ported from openoesis:
+
+- **STL** (`fmt_stl.py`, Noesis' Standard Tessellation Language Model): ASCII and binary
+  reading, binary writing. The preview shows the Z-up model upright (`setAngOfs`).
+- **3MF** (`fmt_3mf.py`, 3D Manufacturing Format; not in Noesis): reading and writing, with
+  base materials, vertex colours and textures. `-3mfmm` converts to millimetres on reading,
+  `-3mfunit <unit>` names the unit written.
+
+    noesis model.3mf                       # view
+    noesis model.pmx -o model.3mf          # convert
+    noesis model.3mf -o model.stl
+
 # Preview
 
 The viewer draws models the way Noesis' GL renderer does with its fixed-function path: the
@@ -102,7 +117,7 @@ To view a list of not implemented methods please run (`ag` program is required):
 # Not implemented features
 
 - morphs
-- rpgeo options (rpgSetOption, rpgOptimize, immediate mode imm*)
+- rpgeo options (rpgSetOption), smooth normals, immediate-mode user data and morph indices
 - noesis tools menu (tools register, but there is no UI to run them)
 - full pvr support
 - tangents

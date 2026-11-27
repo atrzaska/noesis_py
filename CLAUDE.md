@@ -83,7 +83,9 @@ resolved because `lib/` is the working dir when `bin/noesis` runs.
 
 Host functions live in `lib/noesis/host.py` (registration with int handles, options, tools,
 prompts, paths) and `lib/rapi/host.py` (file names, paired files, textures, archives, audio, tool
-global data); `lib/rapi/bones.py`/`anim.py` port multiplyBones/createBoneMap/getFlatWeights/
+global data); `lib/rapi/rpgimm.py` (imm*, committed through `Context.commitArrays`) and
+`lib/rapi/rpgeo.py` (rpgFlatNormals, rpgOptimize over the committed meshes) port openoesis'
+engine-matched rpgeo; `lib/rapi/bones.py`/`anim.py` port multiplyBones/createBoneMap/getFlatWeights/
 mergeKeyFramedFloats from the engine. `lib/util/textures.py` loads/saves textures through the
 registered image handlers, else built-in readers (PNG/JPEG/BMP/TGA/GIF via pygame, DDS) and
 writers (PNG, TGA, BMP, DDS).
@@ -168,7 +170,8 @@ loader/viewer.
 
 ## Not implemented
 Many `noesis`/`rapi` functions are still stubs that just call `logNotImplementedMethod`. rpgeo
-model building is simplified (no morphs, rpgSetOption/rpgOptimize/imm* semantics, tangents);
+model building is simplified (no morphs, rpgSetOption, smooth normals, tangents; usePlotMap
+is not modelled);
 export works on top of it (exporter.py translates meshes for writers). The viewer has Noesis'
 fixed-function path only (no per-pixel/PBR shaders), and many texture formats are absent (cube
 maps are skipped in the viewer).

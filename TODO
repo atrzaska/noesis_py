@@ -3,9 +3,9 @@ NoesisPython.dll function list):
 
 - noesis: 267 official functions, 0 stubs; 37 missing, all hardware/UI ones (usb*, com*,
   desktopCap*, VR menu, debugger, jaguar*Disassemble) and saveImageFromTexture.
-- rapi: 318 official functions, 118 stubs, 79 missing. The stubs are rpgeo model building
-  (rpgSetOption/rpgGetOption, rpgOptimize, morphs, imm*, normals/tangents generation,
-  rpgSkinPreconstructedVertsToBones, ...), console data decoders (decodePSPVert, unpackPS2VIF,
+- rapi: 318 official functions, 59 stubs, 79 missing. The stubs are rpgeo model building
+  (rpgSetOption/rpgGetOption, morphs, immUserData/immVertMorphIndex, smooth normals/tangents
+  generation, rpgSkinPreconstructedVertsToBones, ...), console data decoders (decodePSPVert, unpackPS2VIF,
   decompressEdgeIndices, decodeNormals32, dataToIntList, ...), some image functions (DXT
   encoding, palettes, morton order, 360/PS2/PSP (un)tiling, blur, normal maps) and
   decompressors (Puff, Blast, FPK, LZO2, LZHMelt, XMemLZX). Missing: ASTC/ETC/PICA200 codecs,
@@ -17,6 +17,12 @@ NoesisPython.dll function list):
 - rapi.setPreviewOption("setAngOfs", "0 180 0") (default preview rotation) is stored but the
   viewer only applies setAnimSpeed.
 - rpgSetStripEnder is a stub: strips restart only on 0xFFFF / 0xFFFFFFFF.
+- rpgeo passes (rapi/rpgeo.py) and immediate mode (rapi/rpgimm.py) work on noesis_py's
+  per-commit meshes, not the engine's vertex pool: usePlotMap is not modelled (a commit's
+  vertices are shared by index, also without the plot map), rpgOptimize sorts triangles with
+  a stable sort where the engine's CRT qsort may leave equal keys in another order, and the
+  imm* tangent and UVX (uv slot > 1) feeds are checked but their values dropped (noesis_py
+  meshes have no tangents or UVX sets).
 - rpgSetUVScaleBias is stored on the meshes but not applied.
 - imageDecodePVRTC (rapi/pvr.py) doesn't really decode: it returns colour A of each 8x8 area
   as an image 1/8 the width and height. openoesis (formerly noesis_rs) has a port of Noesis'
