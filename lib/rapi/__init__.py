@@ -61,11 +61,38 @@ def createProceduralAnim(bones, animations, numFrames):
 def createTriStrip(*args):
     logNotImplementedMethod('createTriStrip', locals())
 
-def dataToFloatList(*args):
-    logNotImplementedMethod('dataToFloatList', locals())
+def _dataElements(data, count, type, bigEndian):
+    """count values of an RPGEODATA_ type from the start of a buffer (NoesisPython's
+    dataTo*List checks)."""
+    if isinstance(type, bool) or type not in _rpgctx.DATA_TYPES:
+        raise RuntimeError("Bad data type.")
+    try:
+        raw = memoryview(data).cast("B")
+    except (TypeError, ValueError):
+        raise RuntimeError("Failed to acquire buffer bytes")
+    count = max(count, 0)
+    dtype = _rpgctx.dtypeOf(type, bigEndian != 0)
+    if dtype.itemsize * count > len(raw):
+        raise RuntimeError("Provided data is not large enough for specified element count and data type")
+    return np.frombuffer(raw, dtype=dtype, count=count)
 
-def dataToIntList(data, size, rpgeodataType, endianess):
-    logNotImplementedMethod('dataToIntList', locals())
+def dataToIntList(data, count, type, bigEndian):
+    """The values as C ints (floats truncated, 32-bit values wrapped)."""
+    values = _dataElements(data, count, type, bigEndian)
+    if values.dtype.kind == "f":
+        values = np.trunc(np.nan_to_num(values.astype(np.float64)))
+    return values.astype(np.int64).astype(np.int32).tolist()
+
+def dataToFloatList(data, count, type, bigEndian, scaleBias=0):
+    """The values as floats; with scaleBias, rpgDataToFloat's normalization (8/16-bit integers
+    to 0..1 or -1..1) and unsigned integer types mapped to -1..1."""
+    values = _dataElements(data, count, type, bigEndian)
+    if not scaleBias:
+        return values.astype(np.float32).astype(np.float64).tolist()
+    out = _rpgctx.toFloat(values, type)
+    if type in (noesis.RPGEODATA_UBYTE, noesis.RPGEODATA_USHORT, noesis.RPGEODATA_UINT):
+        out = out * np.float32(2.0) - np.float32(1.0)
+    return out.astype(np.float64).tolist()
 
 def decodeNormals32(normals, stride, xBits, yBits, zBits, endianness):
     logNotImplementedMethod('decodeNormals32', locals())
