@@ -3,7 +3,13 @@ import struct
 import math
 from noesis.Handler import Handler
 from noesis.NoeModule import NoeModule
-from noesis.AllocType import AllocType
+from noesis.AllocType import (dangle, allocType, allocBytes, getFloat16, encodeFloat16, bsReadBytes,
+    bsReadBits, bsReadRevBits, bsReadBool, bsReadByte, bsReadUByte, bsReadShort, bsReadUShort,
+    bsReadInt, bsReadUInt, bsReadInt64, bsReadUInt64, bsReadFloat, bsReadDouble, bsReadUInt24,
+    bsReadString, bsReadLine, bsWriteBytes, bsWriteBits, bsWriteBool, bsWriteByte, bsWriteUByte,
+    bsWriteShort, bsWriteUShort, bsWriteInt, bsWriteUInt, bsWriteInt64, bsWriteUInt64,
+    bsWriteFloat, bsWriteDouble, bsWriteString, bsGetBuffer, bsGetBufferSlice, bsGetSize,
+    bsGetOfs, bsSetOfs, bsGetBitOfs, bsSetBitOfs, bsSetEndian, bsGetFlags, bsSetFlags)
 from numbers import Number
 from util import logNotImplementedMethod
 
@@ -311,12 +317,6 @@ this.this.modules = []
 def addOption(handle, option, description, flags):
     return handle.addOption(option, description, flags)
 
-def allocBytes(size):
-    return bytearray(size)
-
-def allocType(name, data = None):
-    return AllocType(name, data)
-
 def anglesALerp(noeAngles, other, degrees):
     logNotImplementedMethod('anglesALerp', locals())
 
@@ -433,117 +433,6 @@ def bezierTangent3D(*args):
 def bilinLerp(*args):
     logNotImplementedMethod('bilinLerp', locals())
 
-def bsGetBuffer(handle):
-    return handle.bsGetBuffer()
-
-def bsGetBufferSlice(handle, start, end):
-    return handle.bsGetBufferSlice(start, end)
-
-def bsGetFlags(handle):
-    return handle.bsGetFlags()
-
-def bsGetOfs(handle):
-    return handle.bsGetOfs()
-
-def bsGetSize(handle):
-    return handle.bsGetSize()
-
-def bsReadBits(handle, numBits):
-    return handle.bsReadBits(numBits)
-
-def bsReadBool(handle):
-    return handle.bsReadBool()
-
-def bsReadByte(handle):
-    return handle.bsReadByte()
-
-def bsReadBytes(handle, numBytes):
-    return handle.bsReadBytes(numBytes)
-
-def bsReadDouble(handle):
-    return handle.bsReadDouble()
-
-def bsReadFloat(handle):
-    return handle.bsReadFloat()
-
-def bsReadInt(handle):
-    return handle.bsReadInt()
-
-def bsReadInt64(handle):
-    return handle.bsReadInt64()
-
-def bsReadLine(handle):
-    return handle.bsReadLine()
-
-def bsReadShort(handle):
-    return handle.bsReadShort()
-
-def bsReadString(handle):
-    return handle.bsReadString()
-
-def bsReadUByte(handle):
-    return handle.bsReadUByte()
-
-def bsReadUInt(handle):
-    return handle.bsReadUInt()
-
-def bsReadUInt64(handle):
-    return handle.bsReadUInt64()
-
-def bsReadUShort(handle):
-    return handle.bsReadUShort()
-
-def bsSetEndian(handle, bigEndian):
-    return handle.bsSetEndian(bigEndian)
-
-def bsSetFlags(handle, flags):
-    return handle.bsSetFlags(flags)
-
-def bsSetOfs(handle, ofs):
-    return handle.bsSetOfs(ofs)
-
-def bsWriteBits(handle, val, numBits):
-    return handle.bsWriteBits(val, numBits)
-
-def bsWriteBool(handle, val):
-    return handle.bsWriteBool(val)
-
-def bsWriteByte(handle, val):
-    return handle.bsWriteByte(val)
-
-def bsWriteBytes(handle, data):
-    return handle.bsWriteBytes(data)
-
-def bsWriteDouble(handle, val):
-    return handle.bsWriteDouble(val)
-
-def bsWriteFloat(handle, val):
-    return handle.bsWriteFloat(val)
-
-def bsWriteInt(handle, val):
-    return handle.bsWriteInt(val)
-
-def bsWriteInt64(handle, val):
-    return handle.bsWriteInt64(val)
-
-def bsWriteShort(handle, val):
-    return handle.bsWriteShort(val)
-
-def bsWriteString(handle, str, writeTerminator):
-    return handle.bsWriteString(str, writeTerminator)
-
-def bsWriteUByte(handle, val):
-    return handle.bsWriteUByte(val)
-
-def bsWriteUInt(handle, val):
-    return handle.bsWriteUInt(val)
-
-def bsWriteUInt64(handle, val):
-    return handle.bsWriteUInt64(val)
-
-def bsWriteUShort(handle, val):
-    return handle.bsWriteUShort(val)
-
 def checkToolMenuItem(*args):
     logNotImplementedMethod('checkToolMenuItem', locals())
 
@@ -565,36 +454,6 @@ def disableFormatByDescription(*args):
 def doException(name):
     raise ValueError(name)
 
-def encodeFloat16(val):
-    F16_EXPONENT_BITS = 0x1F
-    F16_EXPONENT_SHIFT = 10
-    F16_EXPONENT_BIAS = 15
-    F16_MANTISSA_BITS = 0x3ff
-    F16_MANTISSA_SHIFT =  (23 - F16_EXPONENT_SHIFT)
-    F16_MAX_EXPONENT =  (F16_EXPONENT_BITS << F16_EXPONENT_SHIFT)
-
-    a = struct.pack('>f', val)
-    b = binascii.hexlify(a)
-    f32 = int(b, 16)
-    f16 = 0
-    sign = (f32 >> 16) & 0x8000
-    exponent = ((f32 >> 23) & 0xff) - 127
-    mantissa = f32 & 0x007fffff
-
-    if exponent == 128:
-        f16 = sign | F16_MAX_EXPONENT
-        if mantissa:
-            f16 |= (mantissa & F16_MANTISSA_BITS)
-    elif exponent > 15:
-        f16 = sign | F16_MAX_EXPONENT
-    elif exponent > -15:
-        exponent += F16_EXPONENT_BIAS
-        mantissa >>= F16_MANTISSA_SHIFT
-        f16 = sign | exponent << F16_EXPONENT_SHIFT | mantissa
-    else:
-        f16 = sign
-    return f16
-
 def encodeMFFP(*args):
     logNotImplementedMethod('encodeMFFP', locals())
 
@@ -609,32 +468,6 @@ def getAPIVersion(*args):
 
 def getCharSplineSet(char):
     logNotImplementedMethod('getCharSplineSet', locals())
-
-def getFloat16(ushort):
-    s = int((ushort >> 15) & 0x00000001)    # sign
-    e = int((ushort >> 10) & 0x0000001f)    # exponent
-    f = int(ushort & 0x000003ff)            # fraction
-
-    if e == 0:
-        if f == 0:
-            return int(s << 31)
-        else:
-            while not (f & 0x00000400):
-                f = f << 1
-                e -= 1
-            e += 1
-            f &= ~0x00000400
-    elif e == 31:
-        if f == 0:
-            return int((s << 31) | 0x7f800000)
-        else:
-            return int((s << 31) | 0x7f800000 | (f << 13))
-
-    e = e + (127 -15)
-    f = f << 13
-    temp = int((s << 31) | (e << 23) | f)
-    packed = struct.pack('I', temp)
-    return struct.unpack('f', packed)[0]
 
 def getFormatExtensionFlags(extension):
     logNotImplementedMethod('getFormatExtensionFlags', locals())
@@ -1553,15 +1386,5 @@ def vec4Validate(noeVec4):
     noeVec4.vec4 = tuple(toFloat32(v) for v in vec4)
 
 # private
-
-def bsReadAndUnpack(handle, fmt):
-    return handle.bsReadAndUnpack(fmt)
-
-def bsDumpMask(handle):
-    data = handle.readData
-    writeData = ''.join(map(chr, data))
-    mask = open('/Users/andrzej/Desktop/mask.bin', 'wb')
-    mask.write(writeData)
-    mask.close()
 
 import inc_noesis
