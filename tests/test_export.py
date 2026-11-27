@@ -128,3 +128,18 @@ def test_image_conversion(clean_state, tmp_path):
     assert NoesisApplication().run([str(tmp_path / "a.png"), "-o", str(tmp_path / "b.tga")]) == 0
     back = noesis.loadImageRGBA(str(tmp_path / "b.tga"))
     assert bytes(rapi.imageGetTexRGBA(back)) == bytes([1, 2, 3, 4, 5, 6, 7, 8])
+
+
+def test_writers_get_a_texture_list(writer, tmp_path):
+    # rpgConstructModel's default materials have no texture list (texList None); Noesis gives
+    # writers its own model translated back, whose materials have one
+    rapi.rpgCreateContext()
+    rapi.rpgBindPositionBuffer(POSITIONS, noesis.RPGEODATA_FLOAT, 12)
+    rapi.rpgSetMaterial("mat")
+    rapi.rpgCommitTriangles(STRIP, noesis.RPGEODATA_USHORT, 4, noesis.RPGEO_TRIANGLE_STRIP, 1)
+    mdl = rapi.rpgConstructModel()
+    assert mdl.modelMats.texList is None
+    exporter.exportModels([mdl], str(tmp_path / "out.tmdl"))
+    assert writer["model"].modelMats.texList == []
+    assert [m.name for m in writer["model"].modelMats.matList] == ["mat"]
+    assert mdl.modelMats.texList is None

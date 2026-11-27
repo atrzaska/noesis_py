@@ -92,8 +92,18 @@ def exportMesh(mesh):
 
 
 def exportModel(mdl):
-    """The model a writer gets (unchanged: its rpgeo meshes are what Noesis builds)."""
-    return mdl
+    """The model a writer gets: its rpgeo meshes already are what Noesis builds. Noesis gives
+    writers the model translated back from its own, whose materials always have a texture
+    list: rpgConstructModel's default materials (texList None) get an empty one on a copy."""
+    import copy
+
+    mm = mdl.modelMats
+    if mm is None or mm.texList is not None:
+        return mdl
+    out = copy.copy(mdl)
+    out.modelMats = copy.copy(mm)
+    out.modelMats.texList = []
+    return out
 
 
 def engineMaterial(name):
