@@ -42,6 +42,29 @@ def nlerp(a, b, t):
     return q / n if n > 0 else a
 
 
+# NoeKeyFramedAnim flags (official values; getattr so this works whether or not the noesis
+# module defines them)
+KFANIMFLAG_PLUSONE = getattr(noesis, "KFANIMFLAG_PLUSONE", 8)
+KFANIMFLAG_ROUNDUP = getattr(noesis, "KFANIMFLAG_ROUNDUP", 16)
+
+
+def frameCount(frameRate, start, end, flags=0):
+    """(first key time, frame count) of a keyframed animation whose keys span start..end
+    seconds, as the engine counts them (Noesis_AnimFromBonesAndKeyFramedAnim): frameRate x the
+    keys' duration in float32, +0.5 with KFANIMFLAG_ROUNDUP, truncated, +1 with
+    KFANIMFLAG_PLUSONE, at least 1. Frames are sampled from the first key on (start +
+    frame / frameRate), so the last key's frame only counts with PLUSONE."""
+    if start is None or end is None:
+        return 0.0, 1
+    start = float(np.float32(start))
+    duration = float(np.float32(end)) - start
+    flags = int(flags or 0)
+    count = int(float(np.float32(frameRate)) * duration + (0.5 if flags & KFANIMFLAG_ROUNDUP else 0.0))
+    if flags & KFANIMFLAG_PLUSONE:
+        count += 1
+    return start, max(count, 1)
+
+
 class Track:
     """One keyed channel: times (anim units) and values (n, k)."""
 
@@ -118,7 +141,7 @@ class KeyFramedAnim:
         self.skeleton = skeleton
         self.frameRate = float(anim.frameRate) or 20.0
         self.channels = []
-        end = 0.0
+        start, end = None, None
         for kb in anim.kfBones:
             if kb.boneIndex not in skeleton.byIndex:
                 continue
@@ -133,14 +156,14 @@ class KeyFramedAnim:
                                   (scl, kb.scaleInterpolation)):
                 if track is not None:
                     track.nearest = interp == noesis.NOEKF_INTERPOLATE_NEAREST
-                    end = max(end, track.times[-1])
+                    start = track.times[0] if start is None else min(start, track.times[0])
+                    end = track.times[-1] if end is None else max(end, track.times[-1])
             self.channels.append((i, rot, pos, scl))
-        # Key times are in seconds at frameRate frames per second.
-        self.numFrames = int(round(end * self.frameRate)) + 1
+        self.start, self.numFrames = frameCount(self.frameRate, start, end, getattr(anim, "flags", 0))
 
     def local(self, frame):
         local = self.skeleton.bindLocal.copy()
-        t = frame / self.frameRate
+        t = self.start + frame / self.frameRate
         for i, rot, pos, scl in self.channels:
             m = local[i]
             if rot is not None:
