@@ -410,8 +410,13 @@ def rpgCommitMorphFrame(numMFPos):
 def rpgCommitMorphFrameSet():
     logNotImplementedMethod('rpgCommitMorphFrameSet', locals())
 
-def rpgCommitTriangles(data, type, numIdx, shape, usePlotMap):
-    unpackedBuffer = np.frombuffer(data, dtype=UNPACK_DTYPES[type], count=numIdx).copy()
+def rpgCommitTriangles(data, type, numIdx, shape, usePlotMap=1):
+    if data is None:
+        # no index data: the bound vertices in order (the index type is not used)
+        unpackedBuffer = np.arange(numIdx, dtype=np.uint32)
+        type = noesis.RPGEODATA_UINT
+    else:
+        unpackedBuffer = np.frombuffer(data, dtype=UNPACK_DTYPES[type], count=numIdx).copy()
     this.context.commit(unpackedBuffer, type, numIdx, shape, usePlotMap)
 
 def rpgConstructModel():
