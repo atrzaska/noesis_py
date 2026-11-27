@@ -30,14 +30,55 @@ On a screenshot you can see a PMX model loaded with `fmt_MikuMikuDance_pmx.py` n
 
 List of models loaded depends on available plugins.
 
-# 3D Navigation
+# Preview
 
-3D OpenGL window has following navigation features:
+The viewer draws models the way Noesis' GL renderer does with its fixed-function path: the
+engine's two point lights per model (on the Z axis through the model's bounds, `lightAxis`
+moves them), the default GL material, unlit meshes where Noesis draws them unlit
+(`disableLighting`, `setBlendMode` materials, meshes without normals, vertex colours), the
+renderer's mesh order (blend modes last, `NMATFLAG_SORT01`, decals with polygon offset),
+`setNextPass` passes, alpha test and lightmaps. `rapi.setPreviewOption` options are read as the
+engine reads them (names case-insensitive, values as `strtol`, reset before each file):
+`setAnimSpeed`, `setAngOfs`, `drawAllModels`, `animateAllModels`, `noTextureLoad`,
+`setAnimPlay`, `setSkelToShow`, `swapHandedness`, `lightAxis`, `autoLoadNonDiffuse`.
 
-- hold left mouse button and move the mouse to rotate
-- hold right mouse button and move the mouse to pan
-- scroll up to zoom in
-- scoll down to zoom out
+Differences from Noesis:
+- no per-pixel lighting / PBR shaders, normal or specular maps, environment maps or material
+  expressions (the fixed-function path only); `autoLoadNonDiffuse` is on by default (as in
+  openoesis), but non-diffuse maps are not drawn, so only diffuse textures are loaded;
+- several files load into one scene; the camera takes the first file's `setAngOfs` /
+  `swapHandedness`;
+- `RPGOPT_GEOTWOSIDEDPRV` needs the rpgeo option to reach the mesh (a `twoSided` mesh
+  attribute); morphs are not played.
+
+    noesis --screenshot out.png model.pmx       # render one frame, save it, quit
+    noesis --background 0.2,0.2,0.2 model.pmx   # background colour (default black)
+    noesis --exposure 1.5 model.pmx             # brightness multiplier (default 1)
+
+## Controls
+
+| Input | Action |
+| --- | --- |
+| left mouse drag | rotate |
+| right / middle mouse drag | pan |
+| wheel | zoom |
+| space | play / pause |
+| left / right | step a frame (shift: 10) |
+| up / down, n / p | next / previous animation |
+| r | bind pose |
+| l | lighting |
+| t | textures |
+| w | wireframe |
+| s | skeleton |
+| v | face culling (off by default, as in Noesis; two-sided materials are never culled) |
+| x | center model (fit the posed model in view at the current angles) |
+| z | reset camera |
+| F2 | next model of a file with several |
+| m | draw all models |
+| b | background colour |
+| [ / ] / \\ | exposure down / up / reset |
+| F12 | screenshot (`noesis-py-<time>.png` in the working directory) |
+| esc | quit |
 
 # Work In Progress
 
@@ -54,19 +95,15 @@ To view a list of not implemented methods please run (`ag` program is required):
 # Not implemented features
 
 - morphs
-- bones
 - quaternions
-- animations
 - noesis tools
 - bit operations
 - some matrix 4x3 operations
 - some matrix 4x4 operations
 - full pvr support
 - from/to byte operations
-- vertex colors
 - tangents
 - user data buffer
-- light uv map
 
 
 # Configuration

@@ -22,6 +22,8 @@ noesis ~/Desktop/model.pmx      # bin/noesis: runs python3 lib/NoesisApplication
 noesis a.pmx b.pmd              # multiple models load into one scene
 DEBUG=true noesis model.pmx     # logs every not-yet-implemented API method that gets called
 SCALE=2 noesis model.pmx        # 2x window size
+noesis --screenshot out.png model.pmx   # render one frame, save it and quit (visual checks)
+python3 -m pytest -q tests/viewer       # the viewer's pure-logic tests (PYTHONPATH=./pip)
 cleanup                         # bin/cleanup: removes all *.pyc and .DS_Store
 ```
 
@@ -33,7 +35,8 @@ cleanup                         # bin/cleanup: removes all *.pyc and .DS_Store
 - pygame-ce (drop-in `import pygame` fork) is used because it ships wheels with image support for
   current Python; a source-built pygame lacks it (no PNG).
 - No Pillow: image decoding (`rapi/image.py`: DXT1/3/5, ATI1/2, raw formats) and `rapi/pvr.py` use numpy.
-- No test runner and no linter are configured. `lib/plugins/fmt_noetests.py` is a ported Noesis
+- No linter is configured. `tests/viewer/` holds pytest tests for the viewer's pure logic (its own
+  conftest puts `lib/` on `sys.path`). `lib/plugins/fmt_noetests.py` is a ported Noesis
   self-test plugin, not a CI suite.
 
 ### Finding unimplemented work
@@ -78,16 +81,23 @@ when `DEBUG=true` — every stub calls it so you can see what a given plugin act
    formats allowed), and — like Noesis — uses the first whose `checkType(data)` accepts the data,
    then calls its `loadModel(data, mdlList)`. `noesis.userPrompt` asks on the console (default when
    stdin is not a TTY); `rapi.setPreviewOption` values are kept for the viewer (`setAnimSpeed`).
-3. `lib/NoesisViewer.py` opens a pygame + PyOpenGL window and builds a `lib/NoesisLoader.py` per
+3. Each file is its own preview load: `loadFile` clears the per-load `setPreviewOption` state
+   before the plugin runs and keeps what the load left (one-shots consumed) as the file's
+   `NoesisPreviewOptions.PreviewOptions` in a `NoesisViewer.PreviewFile`.
+4. `lib/NoesisViewer.py` opens a pygame + PyOpenGL window and builds a `lib/NoesisLoader.py` per
    model: numpy vertex arrays per mesh (strips triangulated, bone indices mapped through the mesh's
    bone map, only the vertices the triangles use), drawn with `glDrawElements`.
    `lib/NoesisAnimator.py` evaluates `NoeKeyFramedAnim` (quat/translation/scale keys; key time in
-   seconds at `frameRate`) and `NoeAnim` (frame-major local matrices) into skinning matrices; meshes
-   are CPU-skinned each frame. Noesis matrices are row-vector (rows = axes + origin,
-   `world = local * parentWorld`); bone matrices are model-space bind poses. Materials with their
-   own blend mode are drawn last without depth writes; default-blend materials write depth.
-   Controls: LMB rotate, RMB pan, wheel zoom, space play/pause, left/right step, up/down switch
-   animation, r bind pose, l fixed-function lighting (default on), Esc quit.
+   seconds at `frameRate`, frames counted from the first key as the engine does) and `NoeAnim`
+   (frame-major local matrices) into skinning matrices; meshes are CPU-skinned each frame. Noesis
+   matrices are row-vector (rows = axes + origin, `world = local * parentWorld`); bone matrices
+   are model-space bind poses.
+   The viewer follows Noesis' GL renderer's fixed-function path, ported from openoesis-gui
+   (noesis_rs `crates/openoesis-app`, `docs/differences.md`): pure logic lives in
+   `NoesisShading.py` (default lights, unlit rules, blends, draw order), `NoesisCamera.py`
+   (orbit camera turned by the setAngOfs angle transform, framing), `NoesisPreviewOptions.py`
+   (setPreviewOption as the engine reads it) and `NoesisTextures.py` (texture auto-load
+   search), each tested in `tests/viewer/`. Keys are listed in the README and `HELP`.
 
 ### Plugins (`lib/plugins/`)
 Each `fmt_<game>_<ext>.py` is a self-contained format handler following the Noesis plugin ABI:
@@ -117,5 +127,5 @@ loader/viewer.
 
 ## Not implemented
 Most of `noesis`/`rapi` are stubs that just call `logNotImplementedMethod`. Morphs, writing/exporting,
-lighting/shaders and many texture formats are absent (cube maps are skipped in the viewer).
+per-pixel/PBR shaders and many texture formats are absent (cube maps are skipped in the viewer).
 Consult `TODO` and a `DEBUG=true` run before assuming an API function does real work.
