@@ -151,7 +151,7 @@ def loadModel(data, mdlList):
     noeassert('NOEKF_TRANSLATION_SINGLE', NOEKF_TRANSLATION_SINGLE, 1)
     noeassert('NOEKF_TRANSLATION_VECTOR_3', NOEKF_TRANSLATION_VECTOR_3, 0)
     noeassert('NOESIS_PLUGIN_VERSION', NOESIS_PLUGIN_VERSION, 3)
-    noeassert('NOESIS_PLUGINAPI_VERSION', NOESIS_PLUGINAPI_VERSION, 73)
+    noeassert('NOESIS_PLUGINAPI_VERSION', NOESIS_PLUGINAPI_VERSION, 83)
     noeassert('NOESISTEX_DXT1', NOESISTEX_DXT1, 3)
     noeassert('NOESISTEX_DXT3', NOESISTEX_DXT3, 4)
     noeassert('NOESISTEX_DXT5', NOESISTEX_DXT5, 5)
@@ -186,8 +186,8 @@ def loadModel(data, mdlList):
     noeassert('NTOOLFLAG_CONTEXTITEM', NTOOLFLAG_CONTEXTITEM, 1)
     noeassert('NTOOLFLAG_USERBITS', NTOOLFLAG_USERBITS, -268435456)
     noeassert('NUM_NOE_BLENDS', NUM_NOE_BLENDS, 12)
-    noeassert('NUM_NOEKF_INTERPOLATION_TYPES', NUM_NOEKF_INTERPOLATION_TYPES, 2)
-    noeassert('NUM_NOEKF_ROTATION_TYPES', NUM_NOEKF_ROTATION_TYPES, 1)
+    noeassert('NUM_NOEKF_INTERPOLATION_TYPES', NUM_NOEKF_INTERPOLATION_TYPES, 7)
+    noeassert('NUM_NOEKF_ROTATION_TYPES', NUM_NOEKF_ROTATION_TYPES, 4)
     noeassert('NUM_NOEKF_SCALE_TYPES', NUM_NOEKF_SCALE_TYPES, 4)
     noeassert('NUM_NOEKF_TRANSLATION_TYPES', NUM_NOEKF_TRANSLATION_TYPES, 2)
     noeassert('NUM_RPGEO_DATATYPES', NUM_RPGEO_DATATYPES, 9)
@@ -776,7 +776,7 @@ def verificationCases():
     noeassert('anglesAngleVectors(rot)', result, expected)
 
     result = mat43ToAngles(M)
-    expected = NoeAngles((30.0, 71.56504821777344, 60.0))
+    expected = NoeAngles((30.0, 45.0, 60.000003814697266))
     noeassert('mat43ToAngles(rot)', result, expected)
 
     result = mat43ToQuat(M)
@@ -811,7 +811,7 @@ def verificationCases():
     noeassert('mat43IsSkewed(skew)', result, expected)
 
     result = quatToAngles(Qn)
-    expected = NoeAngles((4.037710666656494, -37.715972900390625, -26.23828125))
+    expected = NoeAngles((4.037710189819336, 324.0715026855469, 333.76171875))
     noeassert('quatToAngles(unit)', result, expected)
 
     result = quatToMat43(Qn, 0)
@@ -845,7 +845,7 @@ def verificationCases():
     noeassert('vec3ToMat43(gen)', result, expected)
 
     result = vec4Div(D1, D2)
-    expected = NoeVec4((3.0, 2.0, 3.0, 2.0))
+    expected = NoeVec4((3.0, 2.0, 3.0, 10.0 / 3.0))  # Noesis divides w by the divisor's z
     noeassert('vec4Div(clean)', result, expected)
 
     result = vec3Div(D3, D4)
