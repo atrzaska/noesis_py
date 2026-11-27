@@ -1,9 +1,10 @@
 """The wgpu renderer's data (lib/NoesisRenderer.py): preview.wgsl's uniform layouts, blends,
-wireframe edges."""
+wireframe edges; and, when a GPU is there, a frame rendered offscreen."""
 import math
 from types import SimpleNamespace
 
 import numpy as np
+import pytest
 
 import NoesisRenderer as nr
 import NoesisShading as sh
@@ -85,3 +86,56 @@ def test_uv_pairs():
     uv = nr.uvPairs(np.ones((2, 2), np.float32), None, 2)
     assert uv.tolist() == [[1, 1, 0, 0], [1, 1, 0, 0]]
     assert nr.envMips(256) == 9 and nr.envMips(1) == 1
+
+
+def test_reversed_z_projection():
+    from NoesisCamera import OrbitCamera
+    cam = OrbitCamera(distance=10.0)
+    cam.bounds = (np.zeros(3), 1.0)
+    near, far = cam.clipPlanes()
+    p = cam.projection(16 / 9)
+    for z, depth in ((-near, 1.0), (-far, 0.0)):
+        c = p @ (0.0, 0.0, z, 1.0)
+        assert math.isclose(c[2] / c[3], depth, abs_tol=1e-9)
+
+
+@pytest.fixture(scope="module")
+def renderer():
+    pytest.importorskip("wgpu")
+    try:
+        _, device = nr.requestDevice()
+    except Exception as e:
+        pytest.skip("no GPU: %s" % e)
+    return nr.Renderer(device)
+
+
+def test_offscreen_frame(renderer):
+    """A unit quad, unlit red, fills the middle of a frame on a grey background."""
+    from inc_noesis import NoeMesh
+    from NoesisLoader import MeshBuffers, Pass
+
+    m = NoeMesh([], [])
+    m.positions = np.array([(-1, 1, 0), (1, 1, 0), (1, -1, 0), (-1, -1, 0)], np.float32)
+    m.indices = np.array([0, 2, 1, 0, 3, 2], np.uint32)
+    buf = MeshBuffers(m, 0)
+    loader = SimpleNamespace(renderer=renderer, lights=sh.modelLights([buf.positions]), vertexColors=False,
+                             flatNormals=True, materialTextures=lambda *a: {k: None for k in
+                                                                            ("texture", "normal", "specular",
+                                                                             "opacity", "occl", "env")})
+    material = SimpleNamespace(name="red", flags=0, flags2=0, diffuseColor=(1.0, 0.0, 0.0, 1.0))
+    buf.passes = [Pass(loader, buf, material, True)]
+    buf.gpu = renderer.gpuMesh(buf)
+    buf.skip = False
+    model = SimpleNamespace(buffers=[buf], order=[0])
+    view = np.eye(4)
+    view[2, 3] = -3.0
+    state = SimpleNamespace(lighting=True, textures=True, perPixel=True, exposure=1.0, off=0, viewMode=0,
+                            background=(0.2, 0.2, 0.2), mirrored=False, faceCull=False, wireframe=False)
+    from NoesisCamera import OrbitCamera
+    cam = OrbitCamera(distance=3.0)
+    renderer.renderScene((64, 32), view, cam.projection(2.0), state, [model])
+    data, (w, h) = renderer.readPixels()
+    img = np.frombuffer(data, np.uint8).reshape(h, w, 4)
+    assert (w, h) == (64, 32)
+    assert tuple(img[16, 32]) == (255, 0, 0, 255)
+    assert tuple(img[1, 1]) == (51, 51, 51, 255)

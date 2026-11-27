@@ -169,13 +169,14 @@ class OrbitCamera:
         return near, far
 
     def projection(self, aspect):
-        """4x4 GL perspective matrix (column vectors)."""
+        """4x4 right-handed reversed-Z perspective (column vectors, as camera.rs): depth 1 at
+        the near plane, 0 at the far plane (wgpu's 0..1 clip depth)."""
         near, far = self.clipPlanes()
         f = 1.0 / math.tan(math.radians(self.fovY) / 2)
         m = np.zeros((4, 4))
         m[0, 0] = f / max(aspect, 1e-6)
         m[1, 1] = f
-        m[2, 2] = (far + near) / (near - far)
-        m[2, 3] = 2 * far * near / (near - far)
+        m[2, 2] = near / (far - near)
+        m[2, 3] = far * near / (far - near)
         m[3, 2] = -1.0
         return m

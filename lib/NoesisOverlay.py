@@ -1,13 +1,12 @@
 """The preview's text overlays, as openoesis-gui's (crates/openoesis-app/src/app.rs): the key
 feedback in the top-left corner (paint_flash) and the newest log lines in the bottom-left
 corner (paint_recent_log), plus the text drawing they share with the help icon (pygame fonts
-blitted with glDrawPixels in a window-pixel ortho pass).
+rendered to images, drawn by NoesisRenderer.present as textured quads over the preview).
 
-The pure logic (RecentLog, Flash, wrapLine) has no GL or pygame dependency; times are
+The pure logic (RecentLog, Flash, wrapLine) has no GPU or pygame dependency; times are
 time.monotonic() seconds."""
 import sys
 import time
-from contextlib import contextmanager
 
 
 def now():
@@ -149,86 +148,51 @@ def captureOutput():
 
 # --- drawing ---------------------------------------------------------------------------------
 
+class Image:
+    """RGBA pixels (top row first) to draw over the preview; `key` names them for the
+    renderer's texture cache."""
+
+    def __init__(self, key, data, width, height):
+        self.key, self.data, self.width, self.height = key, data, width, height
+
+
+class Layer:
+    """What is drawn over the preview this frame, in target pixels (y down): textured or plain
+    rectangles, tinted (NoesisRenderer.present draws them in order, blended)."""
+
+    def __init__(self):
+        self.items = []
+
+    def rect(self, x0, y0, x1, y1, colour):
+        """A filled rectangle."""
+        self.items.append(("rect", (x0, y0, x1, y1), (0.0, 0.0, 1.0, 1.0), tuple(colour), None))
+
+    def image(self, image, x, y, alpha=1.0):
+        """An Image at (x, y from the top-left), its alpha times `alpha`."""
+        x, y = int(round(x)), int(round(y))
+        self.items.append(("image", (x, y, x + image.width, y + image.height), (0.0, 0.0, 1.0, 1.0),
+                           (1.0, 1.0, 1.0, alpha), image))
+
+
 class Text:
-    """Text rendered with pygame fonts and blitted with glDrawPixels; renders are cached."""
+    """Text rendered with pygame fonts into Images; renders are cached."""
 
     def __init__(self):
         self._cache = {}
 
     def render(self, font, string, colour, bold=False):
-        """(RGBA bytes bottom row first, (w, h)) of `string`."""
+        """The Image of `string`."""
         import pygame
-        key = (id(font), string, colour, bold)
+        key = ("text", id(font), string, colour, bold)
         if key not in self._cache:
             if len(self._cache) > 512:
                 self._cache.clear()
             font.set_bold(bold)
             surf = font.render(string, True, colour)
             font.set_bold(False)
-            self._cache[key] = (pygame.image.tobytes(surf, "RGBA", True), surf.get_size())
+            w, h = surf.get_size()
+            self._cache[key] = Image(key, pygame.image.tobytes(surf, "RGBA"), w, h)
         return self._cache[key]
-
-    @staticmethod
-    def blit(data, w, h, x, y, size, alpha=1.0):
-        """RGBA pixels at window position (x, y from the top-left), their alpha times
-        `alpha`."""
-        from OpenGL.GL import glWindowPos2i, glDrawPixels, glPixelTransferf, GL_RGBA, GL_UNSIGNED_BYTE, GL_ALPHA_SCALE
-        if alpha < 1.0:
-            glPixelTransferf(GL_ALPHA_SCALE, alpha)
-        glWindowPos2i(int(x), int(size[1] - y - h))
-        glDrawPixels(w, h, GL_RGBA, GL_UNSIGNED_BYTE, data)
-        if alpha < 1.0:
-            glPixelTransferf(GL_ALPHA_SCALE, 1.0)
-
-
-def rect(x0, y0, x1, y1, colour):
-    """A filled rectangle (window pixels, y down) in an ortho pass."""
-    from OpenGL.GL import glColor4f, glBegin, glEnd, glVertex2f, GL_QUADS
-    glColor4f(*colour)
-    glBegin(GL_QUADS)
-    glVertex2f(x0, y0)
-    glVertex2f(x1, y0)
-    glVertex2f(x1, y1)
-    glVertex2f(x0, y1)
-    glEnd()
-
-
-@contextmanager
-def orthoPass(size):
-    """Draw in window pixels (origin top-left) over the frame, blended, without depth, lighting
-    or textures; the GL state is restored after."""
-    from OpenGL.GL import (glPushAttrib, glPopAttrib, glDisable, glEnable, glBlendFunc, glPolygonMode,
-                           glMatrixMode, glPushMatrix, glPopMatrix, glLoadIdentity, glOrtho, glUseProgram,
-                           GL_ALL_ATTRIB_BITS, GL_LIGHTING, GL_DEPTH_TEST, GL_CULL_FACE, GL_TEXTURE_2D, GL_BLEND,
-                           GL_SRC_ALPHA, GL_ONE_MINUS_SRC_ALPHA, GL_FRONT_AND_BACK, GL_FILL, GL_PROJECTION,
-                           GL_MODELVIEW)
-    glPushAttrib(GL_ALL_ATTRIB_BITS)
-    try:
-        glUseProgram(0)
-    except Exception:
-        pass
-    glDisable(GL_LIGHTING)
-    glDisable(GL_DEPTH_TEST)
-    glDisable(GL_CULL_FACE)
-    glDisable(GL_TEXTURE_2D)
-    glEnable(GL_BLEND)
-    glBlendFunc(GL_SRC_ALPHA, GL_ONE_MINUS_SRC_ALPHA)
-    glPolygonMode(GL_FRONT_AND_BACK, GL_FILL)
-    glMatrixMode(GL_PROJECTION)
-    glPushMatrix()
-    glLoadIdentity()
-    glOrtho(0, size[0], size[1], 0, -1, 1)
-    glMatrixMode(GL_MODELVIEW)
-    glPushMatrix()
-    glLoadIdentity()
-    try:
-        yield
-    finally:
-        glMatrixMode(GL_PROJECTION)
-        glPopMatrix()
-        glMatrixMode(GL_MODELVIEW)
-        glPopMatrix()
-        glPopAttrib()
 
 
 class Overlays:
@@ -254,26 +218,25 @@ class Overlays:
             self._fonts = (pygame.font.Font(None, 22 * self.scale), pygame.font.Font(mono, 12 * self.scale))
         return self._fonts
 
-    def draw(self, size, at=None):
+    def draw(self, layer, size, at=None):
+        """Into `layer` (a Layer) over a preview of `size` pixels."""
         at = now() if at is None else at
         flash = self.flash.current(at)
         lines = self.log.visible(at)
-        if flash is None and not lines:
-            return
-        with orthoPass(size):
-            if flash is not None:
-                self.drawFlash(size, *flash)
-            if lines:
-                self.drawLog(size, lines)
+        if flash is not None:
+            self.drawFlash(layer, *flash)
+        if lines:
+            self.drawLog(layer, size, lines)
 
-    def drawFlash(self, size, text, alpha):
+    def drawFlash(self, layer, text, alpha):
         s = self.scale
-        data, (w, h) = self.text.render(self.fonts()[0], text, (255, 255, 255))
+        image = self.text.render(self.fonts()[0], text, (255, 255, 255))
+        w, h = image.width, image.height
         x, y = 16 * s, 12 * s
-        rect(x - 8 * s, y - 4 * s, x + w + 8 * s, y + h + 4 * s, (0.0, 0.0, 0.0, 140 / 255.0 * alpha))
-        self.text.blit(data, w, h, x, y, size, alpha)
+        layer.rect(x - 8 * s, y - 4 * s, x + w + 8 * s, y + h + 4 * s, (0.0, 0.0, 0.0, 140 / 255.0 * alpha))
+        layer.image(image, x, y, alpha)
 
-    def drawLog(self, size, lines):
+    def drawLog(self, layer, size, lines):
         s = self.scale
         font = self.fonts()[1]
         charW = max(font.size("M")[0], 1)
@@ -286,11 +249,10 @@ class Overlays:
             height = rowH * len(rows)
             y -= height + 4 * s
             width = max(font.size(r)[0] for r in rows)
-            rect(x - 6 * s, y - 2 * s, x + width + 6 * s, y + height + 2 * s, (0.0, 0.0, 0.0, 140 / 255.0 * alpha))
+            layer.rect(x - 6 * s, y - 2 * s, x + width + 6 * s, y + height + 2 * s, (0.0, 0.0, 0.0, 140 / 255.0 * alpha))
             for i, row in enumerate(rows):
                 if row:
-                    data, (w, h) = self.text.render(font, row, colour)
-                    self.text.blit(data, w, h, x, y + i * rowH, size, alpha)
+                    layer.image(self.text.render(font, row, colour), x, y + i * rowH, alpha)
 
 
 # --- the playback keys' feedback (openoesis-gui's flash texts) --------------------------------

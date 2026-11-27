@@ -1,32 +1,26 @@
 import copy
 import os
 import numpy as np
-import pygame
 import noesis
-from OpenGL.GL import *
-from OpenGL.GL.EXT.texture_compression_s3tc import *
 from NoesisAnimator import Animator
+from NoesisRenderer import meshUniform, PATH_LIGHTMAP
 import NoesisShading as shading
 import NoesisShadows
-import NoesisSwitches as switches
 import NoesisTangents
 import NoesisTextures
-from NoesisGLSL import TANGENT_ATTRIB, UNITS
 # one triangulation for the viewer and the export path (strip restarts, fans)
 from rapi.Context import meshArray, triangulate
 
-PIXELFORMAT_TO_OPENGL_INTERNAL_TYPE = {
-    noesis.NOESISTEX_DXT1: GL_COMPRESSED_RGBA_S3TC_DXT1_EXT,
-    noesis.NOESISTEX_DXT3: GL_COMPRESSED_RGBA_S3TC_DXT3_EXT,
-    noesis.NOESISTEX_DXT5: GL_COMPRESSED_RGBA_S3TC_DXT5_EXT,
-    noesis.NOESISTEX_RGB24: GL_RGB,
-    noesis.NOESISTEX_RGBA32: GL_RGBA,
-    noesis.NOESISTEX_UNKNOWN: GL_RGBA
+#: NoeTexture pixel types uploaded as they are (BC blocks when the device has them, else
+#: decoded to RGBA); the others are decoded to RGBA
+PIXEL_FORMATS = {
+    noesis.NOESISTEX_DXT1: "bc1",
+    noesis.NOESISTEX_DXT3: "bc2",
+    noesis.NOESISTEX_DXT5: "bc3",
+    noesis.NOESISTEX_RGB24: "rgb",
+    noesis.NOESISTEX_RGBA32: "rgba",
+    noesis.NOESISTEX_UNKNOWN: "rgba",
 }
-
-CUBE_FACES = [GL_TEXTURE_CUBE_MAP_POSITIVE_X, GL_TEXTURE_CUBE_MAP_NEGATIVE_X,
-              GL_TEXTURE_CUBE_MAP_POSITIVE_Y, GL_TEXTURE_CUBE_MAP_NEGATIVE_Y,
-              GL_TEXTURE_CUBE_MAP_POSITIVE_Z, GL_TEXTURE_CUBE_MAP_NEGATIVE_Z]
 
 #: next passes a mesh is drawn with at most (setNextPass chains that loop back don't hang)
 MAX_PASSES = 16
@@ -87,15 +81,12 @@ class MeshBuffers:
             self.skinned = True
         self.compact()
         self.drawPositions, self.drawNormals, self.drawTangents = self.positions, self.normals, self.tangents
+        # counts the changes of the draw arrays (the renderer uploads them again)
+        self.version = 0
+        self.posed = False
         # bind pose bounding sphere, to keep enclosing meshes (sky domes, floors) from casting
         # shadows over everything inside them
         self.bounds = NoesisShadows.boundsSphere(self.positions)
-        self._zeroUVs = None
-
-    def zeroUVs(self):
-        if self._zeroUVs is None:
-            self._zeroUVs = np.zeros((len(self.positions), 2), np.float32)
-        return self._zeroUVs
 
     def ensureTangents(self):
         """The tangents a normal map needs: the mesh's own, else the engine's generator's
@@ -137,13 +128,20 @@ class MeshBuffers:
         if self.tangents is not None:
             t = np.einsum("vj,vji->vi", self.tangents[:, :3], m[:, :3, :3])
             self.drawTangents = np.ascontiguousarray(np.concatenate([t, self.tangents[:, 3:]], axis=1), np.float32)
+        self.version += 1
+        self.posed = True
 
     def bindPose(self):
         self.drawPositions, self.drawNormals, self.drawTangents = self.positions, self.normals, self.tangents
+        if self.posed:
+            self.version += 1
+            self.posed = False
 
 
 class Pass:
-    """One draw of a mesh with one material (the mesh's own, or one of its setNextPass chain)."""
+    """One draw of a mesh with one material (the mesh's own, or one of its setNextPass chain):
+    its blend, the path and uniforms of the shaders (NoesisShading.meshShading) and the
+    textures each sampler reads, bound as one bind group (NoesisRenderer.meshBind)."""
 
     def __init__(self, loader, buf, material, mainPass):
         self.material = material
@@ -153,22 +151,18 @@ class Pass:
         self.alphaTest = float(getattr(material, "alphaTest", 0) or 0) if material is not None else 0.0
         self.decal = shading.isDecal(material)
         self.twoSided = shading.twoSided(material, buf.mesh.__dict__.get("twoSided"))
-        diffuse = getattr(material, "diffuseColor", None) if material is not None else None
-        self.diffuse = tuple(float(c) for c in diffuse)[:4] if diffuse is not None else (1.0, 1.0, 1.0, 1.0)
-        self.diffuse += (1.0,) * (4 - len(self.diffuse))
-        self.vertexColors = loader.vertexColors and buf.colors is not None
-        self.lit = shading.fixedLit(material, buf.hasNormals, loader.flatNormals, self.vertexColors)
         self.colorTimesDiffuse = bool(shading.flags2(material) & shading.NMATFLAG2_VCOLORMATDIFFUSE)
         # NMATFLAG_USELMUVS: the lightmap uvs replace the uvs
         self.useLmUVs = bool(shading.flags(material) & shading.NMATFLAG_USELMUVS) and buf.lmUVs is not None
         self.shading = None
-        if loader.gpu is not None:
+        self.bind = None
+        if loader.renderer is not None:
             self.prepareShaders(loader, buf, material)
 
     def prepareShaders(self, loader, buf, material):
         """The shaders' path, feature mask and uniforms (NoesisShading.meshShading) and the
-        textures each sampler reads."""
-        gpu, maps = loader.gpu, self.maps
+        textures each sampler reads (render.rs material_bind)."""
+        renderer, maps = loader.renderer, self.maps
         normal = maps["normal"]
         if normal is not None and buf.ensureTangents() is None:
             normal = None
@@ -177,45 +171,23 @@ class Pass:
                                   occlusion=maps["occl"] is not None, env=maps["env"] is not None)
         args = (buf.hasNormals, buf.colors is not None, loader.lights, (loader.vertexColors, loader.flatNormals), avail)
         s = shading.meshShading(material, *args)
-        if s.path == shading.PATH_PBR and not gpu.pbr:
-            # without the PBR shader's needs: as Noesis' "Force disable PBR", per-pixel
-            # lighting without the specular map
-            plain = copy.copy(material)
-            plain.flags = shading.flags(material) & ~shading.NMATFLAG_PBR_ANY
-            avail.specular = False
-            maps = dict(maps, specular=None)
-            s = shading.meshShading(plain, *args)
-        d = loader.gpu.defaults
-        env, irradiance, lut = maps["env"] or d.blackCube, d.blackCube, d.white
+        # the cubes bound at 7 and 8: the environment map itself for the per-pixel lighting
+        # shader, its prefiltered and irradiance cubes for the PBR one
+        env = maps["env"].view if maps["env"] is not None else None
+        irradiance = lut = None
         if s.path == shading.PATH_PBR:
-            lut = gpu.lut()
+            lut = renderer.lut()
             if maps["env"] is not None:
-                env, mips, irradiance = gpu.envMaps(maps["env"], loader.textureSizes.get(maps["env"], 1))
+                env, mips, irradiance = renderer.envMaps(maps["env"])
                 s.envInfo = (float(mips), 0.0, 0.0, 0.0)
         self.shading = s
-        self.units = [(UNITS["uTex"], GL_TEXTURE_2D, maps["texture"] or d.white),
-                      (UNITS["uNrm"], GL_TEXTURE_2D, normal or d.flatNormal),
-                      (UNITS["uSpec"], GL_TEXTURE_2D, maps["specular"] or d.white),
-                      (UNITS["uMask"], GL_TEXTURE_2D, maps["opacity"] or d.white),
-                      (UNITS["uOccl"], GL_TEXTURE_2D, maps["occl"] or d.white),
-                      (UNITS["uEnv"], GL_TEXTURE_CUBE_MAP, env),
-                      (UNITS["uIrrad"], GL_TEXTURE_CUBE_MAP, irradiance),
-                      (UNITS["uLut"], GL_TEXTURE_2D, lut),
-                      (UNITS["uShadowMap"], GL_TEXTURE_2D, gpu.shadowMap.texture)]
-        self.uniforms = {
-            "uDiffuse": s.diffuse,
-            # alpha test, the fixed-function ambient and diffuse terms, discard alpha 0 (the
-            # default blend)
-            "uParams": (self.alphaTest, s.fixed[0], s.fixed[1], 1.0 if self.blend == shading.DEFAULT else 0.0),
-            "uBits": (1.0 if s.vertexColors else 0.0, 1.0 if self.colorTimesDiffuse else 0.0, 0.0, 0.0),
-            "uLposA": s.lposa, "uLposB": s.lposb, "uSpecColor": s.spec,
-            "uL1clrdif": s.l1clrdif, "uL2clrdif": s.l2clrdif, "uL1clramb": s.l1clramb, "uL2clramb": s.l2clramb,
-            "uL1expon": s.l1expon, "uL2expon": s.l2expon, "uEnvm": s.envm, "uEnvInfo": s.envInfo,
-            "uRimClr": s.rimClr, "uRimOfs": s.rimOfs, "uRimPowWid": s.rimPowWid, "uRoughMetal": s.roughMetal,
-            "uBrdfClamp": s.brdfClamp, "uAniso": s.aniso, "uEnvUVWScale": s.envUVWScale,
-            "uOcclScale": s.occlScale, "uBnrf": s.bnrf, "uSwizzle": s.swizzle,
-        }
-        self.uniforms = {k: tuple(float(x) for x in v) for k, v in self.uniforms.items()}
+        # bit 1: discard fully transparent fragments (the default blend); bit 5: the vertex
+        # colours times the diffuse (NMATFLAG2_VCOLORMATDIFFUSE)
+        bits = (2 if self.blend == shading.DEFAULT else 0) | (32 if self.colorTimesDiffuse else 0)
+        view = lambda t: t.view if t is not None else None
+        self.bind = renderer.meshBind(meshUniform(s, self.alphaTest, bits), tex=view(maps["texture"]),
+                                      nrm=view(normal), spec=view(maps["specular"]), mask=view(maps["opacity"]),
+                                      occl=view(maps["occl"]), env=env, irrad=irradiance, lut=lut)
 
 
 # NMATFLAG_PBR_SPEC | NMATFLAG_PBR_METAL | NMATFLAG_PBR_SPEC_IR_RG: the engine auto-loads a
@@ -227,9 +199,10 @@ SLOTS = (("texture", "texName"), ("normal", "nrmTexName"), ("specular", "specTex
 
 
 class NoesisLoader:
-    """One model of a previewed file, drawn the way Noesis' GL renderer (noegl_opengl.dll) draws
-    it: with its shaders (NoesisGLSL: fixed-function lighting, unlit, per-pixel lighting, PBR)
-    when the GL context has them, else its fixed-function path (NoesisShading)."""
+    """One model of a previewed file, prepared to be drawn the way Noesis' GL renderer
+    (noegl_opengl.dll) draws it (NoesisShading: fixed-function lighting, unlit, per-pixel
+    lighting, PBR, basic blend) by NoesisRenderer: its meshes' arrays (skinned on the CPU),
+    passes, lightmaps, draw order and textures."""
 
     def __init__(self, model, options=None, directory="", imageHandlers=()):
         self.model = model
@@ -242,13 +215,10 @@ class NoesisLoader:
         self.noTextureLoad = bool(options and options.flag("noTextureLoad"))
         self.loadedTextures = {}
         self.autoLoaded = {}
-        # cube map face sizes by GL texture
-        self.textureSizes = {}
-        self.gpu = None
+        self.renderer = None
         self.animator = Animator(model, options.animSpeed() if options else None)
         boneCount = self.animator.skeleton.count if self.animator.skeleton else 0
         self.buffers = [MeshBuffers(m, boneCount) for m in self.meshes]
-        self.textureTargets = {}
         self.vertexColors, self.flatNormals = shading.modelFacts(
             [(b.normals if b.hasNormals else None, b.colors) for b in self.buffers])
         mats = self.modelMats.matList if self.modelMats else []
@@ -260,17 +230,15 @@ class NoesisLoader:
         pts = [b.positions for b in self.buffers if len(b.positions)]
         self.bindCenter, self.radius = NoesisShadows.boundsSphere(np.concatenate(pts) if pts else np.zeros((0, 3)))
         self.palette = None
-
-        if not glInitTextureCompressionS3TcEXT():
-            print('ERROR: glInitTextureCompressionS3TcEXT not supported')
+        self.poseVersion = 0
 
         if self.animator.anims:
             print('Animations: ' + ', '.join('%s (%d frames)' % (a.name, a.numFrames) for a in self.animator.anims))
 
-    # textures and passes are prepared here, once the GL context exists; `gpu` (NoesisGPU.Gpu)
-    # draws with the shaders
-    def render(self, gpu=None):
-        self.gpu = gpu
+    # textures, passes and the GPU buffers are made here, with the renderer
+    # (NoesisRenderer.Renderer; None: the passes without their GPU side)
+    def render(self, renderer=None):
+        self.renderer = renderer
         for buf in self.buffers:
             material = self.material(buf.material)
             buf.skip = bool(material is not None and getattr(material, "skipRender", 0))
@@ -280,10 +248,16 @@ class NoesisLoader:
                 buf.passes.append(Pass(self, buf, nextPass, False))
                 nextPass = self.nextPass(nextPass)
             buf.lightmap = None
+            buf.lightmapBind = None
             lmMaterial = self.material(getattr(buf.mesh, "lmMatName", None))
             if lmMaterial is not None and buf.lmUVs is not None:
                 buf.lightmap = (self.diffuseTexture(lmMaterial, None), shading.lightmapBlend(lmMaterial),
                                 bool(shading.flags2(lmMaterial) & shading.NMATFLAG2_LMMASK))
+            buf.gpu = None
+            if renderer is not None and len(buf.triangles):
+                buf.gpu = renderer.gpuMesh(buf)
+                if buf.lightmap is not None and buf.lightmap[0] is not None:
+                    buf.lightmapBind = (buf.lightmap[1], self.lightmapBind(buf))
         # the renderer's mesh draw order (noegl_opengl.dll 18000adc0)
         self.order = sorted(range(len(self.buffers)),
                             key=lambda i: shading.drawOrderKey(self.material(self.buffers[i].material), i))
@@ -305,11 +279,29 @@ class NoesisLoader:
             return self.material(nextPass)
         return nextPass
 
+    def lightmapBind(self, buf):
+        """The lightmap pass's bindings (render.rs): the lightmap at the lightmap uvs, the
+        mesh's own diffuse texture as the opacity texture (NMATFLAG2_LMMASK discards where its
+        alpha is < 0.5), the main pass's uniforms on the lightmap path."""
+        texture, _, mask = buf.lightmap
+        main = buf.passes[0]
+        s = copy.copy(main.shading)
+        s.path = PATH_LIGHTMAP
+        diffuse = main.texture.view if main.texture is not None else None
+        return self.renderer.meshBind(meshUniform(s, 0.0, 16 if mask else 0), tex=texture.view, mask=diffuse)
+
     def update(self, seconds, animate=True):
         if animate:
             self.animator.advance(seconds)
         palette = self.animator.skinMatrices() if animate else None
+        if palette is not None and palette is self.palette:
+            # the pose is cached per frame: the meshes are skinned already
+            return
+        if palette is None and self.palette is None and self.poseVersion:
+            return
         self.palette = palette
+        # counts the pose changes (the viewer's bounds follow them)
+        self.poseVersion += 1
         for buf in self.buffers:
             if palette is not None:
                 buf.skin(palette)
@@ -321,335 +313,14 @@ class NoesisLoader:
         pts = [b.drawPositions for b in self.buffers if len(b.drawPositions) and not getattr(b, "skip", False)]
         return np.concatenate(pts) if pts else np.zeros((0, 3), np.float32)
 
-    # drawing
-
-    def setLights(self, p, lighting):
-        """GL state for a pass: fixed-function lighting with the model's two lights (their
-        colours times the material's diffuse colour, the default GL material), or unlit."""
-        if not (lighting and p.lit):
-            glDisable(GL_LIGHTING)
-            return
-        glEnable(GL_LIGHTING)
-        for i, light in enumerate(self.lights):
-            ambient, diffuse = shading.fixedLightColors(light, p.diffuse)
-            glLightfv(GL_LIGHT0 + i, GL_AMBIENT, ambient)
-            glLightfv(GL_LIGHT0 + i, GL_DIFFUSE, diffuse)
-        # the renderer's scene ambient is its last light's ambient
-        glLightModelfv(GL_LIGHT_MODEL_AMBIENT, shading.fixedLightColors(self.lights[-1], p.diffuse)[0])
-
-    def placeLights(self):
-        """Light positions, in the model's space (call with the view matrix loaded)."""
-        for i, light in enumerate(self.lights):
-            x, y, z = (float(v) for v in light["pos"])
-            glLightfv(GL_LIGHT0 + i, GL_POSITION, (x, y, z, 1.0))
-
-    def setBlend(self, blend, alphaTest):
-        """Blend, depth writes and alpha test: a setBlendMode blend doesn't write depth; the
-        default blend (src alpha, 1 - src alpha) does and drops fully transparent texels; the
-        alpha test drops alpha below the material's threshold."""
-        if blend == shading.OPAQUE:
-            glDisable(GL_BLEND)
-        else:
-            glEnable(GL_BLEND)
-            if blend == shading.DEFAULT:
-                glBlendFunc(GL_SRC_ALPHA, GL_ONE_MINUS_SRC_ALPHA)
-                glBlendEquation(GL_FUNC_ADD)
-            else:
-                src, dst, useMax = blend
-                glBlendFunc(src, dst)
-                glBlendEquation(GL_MAX if useMax else GL_FUNC_ADD)
-        glDepthMask(GL_FALSE if isinstance(blend, tuple) else GL_TRUE)
-        if alphaTest > 0.0:
-            glEnable(GL_ALPHA_TEST)
-            glAlphaFunc(GL_GEQUAL, alphaTest)
-        elif blend == shading.DEFAULT:
-            glEnable(GL_ALPHA_TEST)
-            glAlphaFunc(GL_GREATER, 0.0)
-        else:
-            glDisable(GL_ALPHA_TEST)
-
-    def setCull(self, view, twoSided):
-        if view.faceCull and not twoSided:
-            glEnable(GL_CULL_FACE)
-            # a mirroring view (swapHandedness) turns the triangles' winding around
-            glCullFace(GL_FRONT if view.mirrored else GL_BACK)
-        else:
-            glDisable(GL_CULL_FACE)
-
-    def bindTexture(self, texture, enabled):
-        if texture is not None and enabled and self.textureTargets.get(texture, GL_TEXTURE_2D) == GL_TEXTURE_2D:
-            glEnable(GL_TEXTURE_2D)
-            glBindTexture(GL_TEXTURE_2D, texture)
-        else:
-            glDisable(GL_TEXTURE_2D)
-
-    def drawPass(self, buf, p, view):
-        self.setLights(p, view.lighting)
-        self.setBlend(p.blend, p.alphaTest)
-        self.setCull(view, p.twoSided)
-        if p.decal:
-            # NMATFLAG2_DECAL: the renderer's default polygon offset
-            glEnable(GL_POLYGON_OFFSET_FILL)
-            glPolygonOffset(-2.0, -2.0)
-        else:
-            glDisable(GL_POLYGON_OFFSET_FILL)
-        self.bindTexture(p.texture, view.textures)
-        if p.vertexColors:
-            colors = buf.colors * np.array(p.diffuse, np.float32) if p.colorTimesDiffuse else buf.colors
-            glEnableClientState(GL_COLOR_ARRAY)
-            glColorPointer(4, GL_FLOAT, 0, np.ascontiguousarray(colors, np.float32))
-        else:
-            glDisableClientState(GL_COLOR_ARRAY)
-            glColor4f(*p.diffuse)
-        glTexCoordPointer(2, GL_FLOAT, 0, buf.lmUVs if p.useLmUVs else buf.uvs)
-        glDrawElements(GL_TRIANGLES, buf.triangles.size, GL_UNSIGNED_INT, buf.triangles)
-
-    def beginArrays(self, buf):
-        glVertexPointer(3, GL_FLOAT, 0, buf.drawPositions)
-        glNormalPointer(GL_FLOAT, 0, buf.drawNormals)
-
-    def draw(self, view):
-        """The model's meshes in the renderer's order, each with its passes."""
-        self.placeLights()
-        glEnable(GL_NORMALIZE)
-        glFrontFace(GL_CCW)
-        glEnableClientState(GL_VERTEX_ARRAY)
-        glEnableClientState(GL_NORMAL_ARRAY)
-        glEnableClientState(GL_TEXTURE_COORD_ARRAY)
-        for i in self.order:
-            buf = self.buffers[i]
-            if not len(buf.triangles) or buf.skip:
-                continue
-            self.beginArrays(buf)
-            for p in buf.passes:
-                if p.shading is not None and self.drawShaded(buf, p, view):
-                    continue
-                if self.gpu is not None:
-                    glUseProgram(0)
-                self.drawPass(buf, p, view)
-        self.endShaded()
-        self.endDraw()
-
-    def drawShaded(self, buf, p, view):
-        """A pass drawn by its shader (the path under the view's lighting switches); False when
-        the shader is not available (the caller draws it fixed-function)."""
-        path = shading.effectivePath(p.shading, view.lighting, view.perPixel)
-        programs = self.gpu.programs
-        program = programs.get(path, p.shading.mask)
-        if program is None:
-            return False
-        programs.use(program)
-        for name, value in p.uniforms.items():
-            program.set(name, value)
-        for unit, target, texture in p.units:
-            glActiveTexture(GL_TEXTURE0 + unit)
-            glBindTexture(target, texture)
-        glActiveTexture(GL_TEXTURE0)
-        glDisable(GL_LIGHTING)
-        self.setBlend(p.blend, 0.0)
-        # the shader discards below the alpha test (and fully transparent texels with the
-        # default blend)
-        glDisable(GL_ALPHA_TEST)
-        self.setCull(view, p.twoSided)
-        if p.decal:
-            glEnable(GL_POLYGON_OFFSET_FILL)
-            glPolygonOffset(-2.0, -2.0)
-        else:
-            glDisable(GL_POLYGON_OFFSET_FILL)
-        glClientActiveTexture(GL_TEXTURE0)
-        glTexCoordPointer(2, GL_FLOAT, 0, buf.lmUVs if p.useLmUVs else buf.uvs)
-        # uv1: the lightmap uvs; uv2: the first uvs (noesis_py has no third set)
-        glClientActiveTexture(GL_TEXTURE1)
-        glEnableClientState(GL_TEXTURE_COORD_ARRAY)
-        glTexCoordPointer(2, GL_FLOAT, 0, buf.lmUVs if buf.lmUVs is not None else buf.zeroUVs())
-        glClientActiveTexture(GL_TEXTURE2)
-        glEnableClientState(GL_TEXTURE_COORD_ARRAY)
-        glTexCoordPointer(2, GL_FLOAT, 0, buf.uvs)
-        glClientActiveTexture(GL_TEXTURE0)
-        if buf.colors is not None:
-            glEnableClientState(GL_COLOR_ARRAY)
-            glColorPointer(4, GL_FLOAT, 0, buf.colors)
-        else:
-            glDisableClientState(GL_COLOR_ARRAY)
-            glColor4f(1.0, 1.0, 1.0, 1.0)
-        if buf.drawTangents is not None:
-            glEnableVertexAttribArray(TANGENT_ATTRIB)
-            glVertexAttribPointer(TANGENT_ATTRIB, 4, GL_FLOAT, GL_FALSE, 0, buf.drawTangents)
-        else:
-            glDisableVertexAttribArray(TANGENT_ATTRIB)
-            glVertexAttrib4f(TANGENT_ATTRIB, 0.0, 0.0, 0.0, 1.0)
-        glDrawElements(GL_TRIANGLES, buf.triangles.size, GL_UNSIGNED_INT, buf.triangles)
-        return True
-
-    def endShaded(self):
-        if self.gpu is None:
-            return
-        glUseProgram(0)
-        glDisableVertexAttribArray(TANGENT_ATTRIB)
-        for unit in (GL_TEXTURE1, GL_TEXTURE2):
-            glClientActiveTexture(unit)
-            glDisableClientState(GL_TEXTURE_COORD_ARRAY)
-        glClientActiveTexture(GL_TEXTURE0)
-        for unit in sorted(UNITS.values(), reverse=True):
-            glActiveTexture(GL_TEXTURE0 + unit)
-            glBindTexture(GL_TEXTURE_2D, 0)
-            glBindTexture(GL_TEXTURE_CUBE_MAP, 0)
-
     def posedCenter(self):
         """Where the model went (for the shadow map's fit)."""
         return NoesisShadows.posedCenter(self.bindCenter, self.palette)
 
-    def drawShadowCasters(self, fit):
-        """The meshes into the shadow map (NoesisGPU.ShadowMap bound): depth only, cut where a
-        blending material's texture alpha is below max(alpha test, 0.5); meshes around the
-        whole shadowed area cast none."""
-        program = self.gpu.programs.shadowProgram()
-        glUseProgram(program.id)
-        program.set("uLightVP", fit.viewProj.T.reshape(-1))
-        glDisable(GL_CULL_FACE)
-        glDisable(GL_BLEND)
-        glDisable(GL_ALPHA_TEST)
-        glDepthMask(GL_TRUE)
-        glEnableClientState(GL_VERTEX_ARRAY)
-        glClientActiveTexture(GL_TEXTURE0)
-        glEnableClientState(GL_TEXTURE_COORD_ARRAY)
-        glActiveTexture(GL_TEXTURE0)
-        for buf in self.buffers:
-            if not len(buf.triangles) or buf.skip:
-                continue
-            if fit.area is not None and NoesisShadows.encloses(buf.bounds, *fit.area):
-                continue
-            main = buf.passes[0]
-            program.set("uDiffuse", main.diffuse)
-            program.set("uParams", (main.alphaTest, 0.0 if main.blend == shading.OPAQUE else 1.0, 0.0, 0.0))
-            glBindTexture(GL_TEXTURE_2D, main.texture or self.gpu.defaults.white)
-            glVertexPointer(3, GL_FLOAT, 0, buf.drawPositions)
-            glTexCoordPointer(2, GL_FLOAT, 0, buf.lmUVs if main.useLmUVs else buf.uvs)
-            glDrawElements(GL_TRIANGLES, buf.triangles.size, GL_UNSIGNED_INT, buf.triangles)
-        glBindTexture(GL_TEXTURE_2D, 0)
-        glUseProgram(0)
-        self.endDraw()
-
-    def drawLightmaps(self, view):
-        """The lightmap passes (NoeMesh.setLightmap): the lightmap material's texture over the
-        mesh through its lightmap uvs, with its blend or multiply, unlit; NMATFLAG2_LMMASK
-        drops it where the mesh's diffuse alpha is below 0.5. Lightmaps are baked lighting and
-        shadows: off with occlusion (O), and only in the final view."""
-        if not view.textures or view.off & switches.OFF_OCCLUSION or view.viewMode != 0:
-            return
-        bufs = [b for b in self.buffers if getattr(b, "lightmap", None) and b.lightmap[0] is not None
-                and len(b.triangles) and not b.skip]
-        if not bufs:
-            return
-        glDisable(GL_LIGHTING)
-        glDisable(GL_POLYGON_OFFSET_FILL)
-        glDisableClientState(GL_COLOR_ARRAY)
-        glColor4f(1.0, 1.0, 1.0, 1.0)
-        glEnableClientState(GL_VERTEX_ARRAY)
-        for buf in bufs:
-            texture, blend, mask = buf.lightmap
-            main = buf.passes[0]
-            self.setBlend(blend, 0.0)
-            self.setCull(view, main.twoSided)
-            glVertexPointer(3, GL_FLOAT, 0, buf.drawPositions)
-            if mask and main.texture is not None:
-                # unit 0: the mesh's texture, for its alpha only; unit 1: the lightmap's colour
-                glActiveTexture(GL_TEXTURE0)
-                glClientActiveTexture(GL_TEXTURE0)
-                glEnableClientState(GL_TEXTURE_COORD_ARRAY)
-                glTexCoordPointer(2, GL_FLOAT, 0, buf.lmUVs if main.useLmUVs else buf.uvs)
-                self.bindTexture(main.texture, True)
-                glActiveTexture(GL_TEXTURE1)
-                glClientActiveTexture(GL_TEXTURE1)
-                glEnableClientState(GL_TEXTURE_COORD_ARRAY)
-                glTexCoordPointer(2, GL_FLOAT, 0, buf.lmUVs)
-                self.bindTexture(texture, True)
-                glTexEnvi(GL_TEXTURE_ENV, GL_TEXTURE_ENV_MODE, GL_COMBINE)
-                glTexEnvi(GL_TEXTURE_ENV, GL_COMBINE_RGB, GL_REPLACE)
-                glTexEnvi(GL_TEXTURE_ENV, GL_SOURCE0_RGB, GL_TEXTURE)
-                glTexEnvi(GL_TEXTURE_ENV, GL_COMBINE_ALPHA, GL_REPLACE)
-                glTexEnvi(GL_TEXTURE_ENV, GL_SOURCE0_ALPHA, GL_PREVIOUS)
-                glEnable(GL_ALPHA_TEST)
-                glAlphaFunc(GL_GEQUAL, 0.5)
-                glDrawElements(GL_TRIANGLES, buf.triangles.size, GL_UNSIGNED_INT, buf.triangles)
-                glTexEnvi(GL_TEXTURE_ENV, GL_TEXTURE_ENV_MODE, GL_MODULATE)
-                glDisable(GL_TEXTURE_2D)
-                glDisableClientState(GL_TEXTURE_COORD_ARRAY)
-                glActiveTexture(GL_TEXTURE0)
-                glClientActiveTexture(GL_TEXTURE0)
-            else:
-                glEnableClientState(GL_TEXTURE_COORD_ARRAY)
-                glTexCoordPointer(2, GL_FLOAT, 0, buf.lmUVs)
-                self.bindTexture(texture, True)
-                # the lightmap replaces the colour (its alpha too), then blends
-                glTexEnvi(GL_TEXTURE_ENV, GL_TEXTURE_ENV_MODE, GL_REPLACE)
-                glDisable(GL_ALPHA_TEST)
-                glDrawElements(GL_TRIANGLES, buf.triangles.size, GL_UNSIGNED_INT, buf.triangles)
-                glTexEnvi(GL_TEXTURE_ENV, GL_TEXTURE_ENV_MODE, GL_MODULATE)
-        self.endDraw()
-
-    def drawWireframe(self, color=(1.0, 1.0, 1.0, 1.0)):
-        """Just the triangles' edges, unlit and untextured."""
-        glDisable(GL_LIGHTING)
-        glDisable(GL_TEXTURE_2D)
-        glDisable(GL_BLEND)
-        glDisable(GL_ALPHA_TEST)
-        glDisable(GL_CULL_FACE)
-        glDisable(GL_POLYGON_OFFSET_FILL)
-        glDisableClientState(GL_COLOR_ARRAY)
-        glColor4f(*color)
-        glPolygonMode(GL_FRONT_AND_BACK, GL_LINE)
-        glEnableClientState(GL_VERTEX_ARRAY)
-        for buf in self.buffers:
-            if len(buf.triangles) and not getattr(buf, "skip", False):
-                glVertexPointer(3, GL_FLOAT, 0, buf.drawPositions)
-                glDrawElements(GL_TRIANGLES, buf.triangles.size, GL_UNSIGNED_INT, buf.triangles)
-        glPolygonMode(GL_FRONT_AND_BACK, GL_FILL)
-        self.endDraw()
-
-    def drawSkeleton(self, animated=True):
-        """Bones as lines from each joint to its parent, over the meshes."""
-        joints = self.animator.joints(animated)
-        if joints is None:
-            return
-        positions, parents = joints
-        lines = [(positions[p], positions[i]) for i, p in enumerate(parents) if p >= 0]
-        glDisable(GL_LIGHTING)
-        glDisable(GL_TEXTURE_2D)
-        glDisable(GL_BLEND)
-        glDisable(GL_ALPHA_TEST)
-        glDisable(GL_DEPTH_TEST)
-        glDisableClientState(GL_COLOR_ARRAY)
-        glEnableClientState(GL_VERTEX_ARRAY)
-        if lines:
-            glColor4f(0.0, 1.0, 0.0, 1.0)
-            glVertexPointer(3, GL_FLOAT, 0, np.ascontiguousarray(np.array(lines, np.float32).reshape(-1, 3)))
-            glDrawArrays(GL_LINES, 0, len(lines) * 2)
-        glColor4f(1.0, 1.0, 0.0, 1.0)
-        glPointSize(4.0)
-        glVertexPointer(3, GL_FLOAT, 0, np.ascontiguousarray(positions, np.float32))
-        glDrawArrays(GL_POINTS, 0, len(positions))
-        glEnable(GL_DEPTH_TEST)
-        self.endDraw()
-
-    def endDraw(self):
-        glDisableClientState(GL_COLOR_ARRAY)
-        glColor4f(1.0, 1.0, 1.0, 1.0)
-        glDisableClientState(GL_TEXTURE_COORD_ARRAY)
-        glDisableClientState(GL_NORMAL_ARRAY)
-        glDisableClientState(GL_VERTEX_ARRAY)
-        glDepthMask(GL_TRUE)
-        glDisable(GL_ALPHA_TEST)
-        glDisable(GL_BLEND)
-        glBlendEquation(GL_FUNC_ADD)
-        glDisable(GL_CULL_FACE)
-        glDisable(GL_POLYGON_OFFSET_FILL)
-        glDisable(GL_TEXTURE_2D)
-
     # textures
 
     def diffuseTexture(self, material, fallbackName):
-        """The GL texture of a material's diffuse (materialTextures)."""
+        """The texture of a material's diffuse (materialTextures)."""
         name = getattr(material, "texName", None) if material is not None else None
         texture = self.textureListEntry(name)
         if texture is not None:
@@ -657,7 +328,7 @@ class NoesisLoader:
         return self.autoLoad(name or fallbackName, quiet=not name)
 
     def materialTextures(self, material, fallbackName, mainPass):
-        """The GL textures (None: none) of a material's diffuse, normal, specular, opacity,
+        """The textures (NoesisRenderer.Texture, None: none) of a material's diffuse, normal, specular, opacity,
         occlusion and environment maps (openoesis host.py _materialTextures): from the model's
         texList, plus the engine's auto-load (noesis.dll 1801203b0): the diffuse when
         unresolved (its texName, else `fallbackName`: the mesh's material name; next passes
@@ -672,7 +343,7 @@ class NoesisLoader:
         slots = {k: self.textureById(get(a)) for k, a in SLOTS}
         # the environment map must be a cube map, the others flat
         for k in slots:
-            cube = slots[k] is not None and self.textureTargets.get(slots[k]) == GL_TEXTURE_CUBE_MAP
+            cube = slots[k] is not None and slots[k].cube
             if cube != (k == "env"):
                 slots[k] = None
         nonDiffuse = self.options.autoLoadNonDiffuse() if self.options is not None else True
@@ -694,7 +365,7 @@ class NoesisLoader:
         return slots
 
     def textureById(self, name):
-        """The GL texture of a texList entry by name, None without one."""
+        """The texture of a texList entry by name, None without one."""
         texture = self.textureListEntry(name)
         return self.loadNoeTexture(texture) if texture is not None else None
 
@@ -704,7 +375,7 @@ class NoesisLoader:
         return next((x for x in self.modelMats.texList if x.name == name), None)
 
     def textureByName(self, name):
-        """GL texture for a model texture name (2D or cube), loading it on first use."""
+        """The texture for a model texture name (2D or cube), loading it on first use."""
         texture = self.textureListEntry(name)
         return self.loadNoeTexture(texture) if texture is not None else self.autoLoad(name)
 
@@ -722,13 +393,14 @@ class NoesisLoader:
                 print('Texture not found: ' + name)
             self.autoLoaded[key] = textureId
         textureId = self.autoLoaded[key]
-        isCube = textureId is not None and self.textureTargets.get(textureId) == GL_TEXTURE_CUBE_MAP
+        isCube = textureId is not None and textureId.cube
         if (cube and not isCube) or (flat and isCube):
             return None
         return textureId
 
     def loadFileTexture(self, name, path):
-        """A texture file: by a plugin image handler for its extension (loadRGBA), else pygame."""
+        """A texture file: by a plugin image handler for its extension (loadRGBA), else the
+        built-in readers (pygame's, DDS)."""
         ext = os.path.splitext(path)[1].lower()
         with open(path, "rb") as f:
             data = f.read()
@@ -754,19 +426,14 @@ class NoesisLoader:
                 return None
             texture.name = name
             return self.loadNoeTexture(texture)
+        import pygame
         try:
             surf = pygame.image.load(path)
         except pygame.error as e:
             print('Failed to load %s: %s' % (path, e))
             return None
-        if surf.get_bitsize() == 24:
-            data, internalType = pygame.image.tobytes(surf, 'RGB'), GL_RGB
-        else:
-            if surf.get_bitsize() != 32:
-                surf = surf.convert_alpha()
-            data, internalType = pygame.image.tobytes(surf, 'RGBA'), GL_RGBA
         width, height = surf.get_size()
-        return self.loadTextureFromData(name, data, width, height, internalType)
+        return self.loadTextureFromData(name, pygame.image.tobytes(surf, 'RGBA'), width, height, "rgba")
 
     def loadNoeTexture(self, texture):
         name = texture.name
@@ -777,21 +444,21 @@ class NoesisLoader:
         width = texture.width
         height = texture.height
         data = texture.pixelData
-        pixelType = texture.pixelType
-        internalType = PIXELFORMAT_TO_OPENGL_INTERNAL_TYPE.get(pixelType)
+        fmt = PIXEL_FORMATS.get(texture.pixelType)
         cube = bool(getattr(texture, "flags", 0) & getattr(noesis, "NTEXFLAG_CUBEMAP", 0))
-        if internalType is None:
-            # other pixel types decoded to RGBA32 (ATI1/ATI2 normal maps, ...)
-            data = self.decodeRGBA(texture, 6 if cube else 1)
+        faces = 6 if cube else 1
+        if fmt is not None and fmt.startswith("bc") and not self.renderer.bcSupported(fmt, width, height):
+            fmt = None
+        if fmt is None:
+            # other pixel types decoded to RGBA32 (ATI1/ATI2 normal maps, ...; BC1-3 without
+            # the device's support)
+            data = self.decodeRGBA(texture, faces)
             if data is None:
-                print('Unsupported texture pixel type %s: %s' % (pixelType, name))
+                print('Unsupported texture pixel type %s: %s' % (texture.pixelType, name))
                 self.loadedTextures[name] = None
                 return None
-            internalType = GL_RGBA
-        if cube:
-            return self.loadCubeFromData(name, data, width, height, internalType)
-
-        return self.loadTextureFromData(texture.name, data, width, height, internalType)
+            fmt = "rgba"
+        return self.loadTextureFromData(name, data, width, height, fmt, faces)
 
     @staticmethod
     def decodeRGBA(texture, faces=1):
@@ -813,41 +480,28 @@ class NoesisLoader:
             out.append(bytes(rgba[:texture.width * texture.height * 4]))
         return b"".join(out)
 
-    def loadCubeFromData(self, name, data, width, height, internalType):
-        """Cube map: the six faces (+X -X +Y -Y +Z -Z) stored one after another."""
-        textureId = glGenTextures(1)
-        glBindTexture(GL_TEXTURE_CUBE_MAP, textureId)
-        size = len(data) // 6
-        for i, target in enumerate(CUBE_FACES):
-            face = bytes(data[i * size:(i + 1) * size])
-            if internalType in (GL_RGB, GL_RGBA):
-                glPixelStorei(GL_UNPACK_ALIGNMENT, 1)
-                glTexImage2D(target, 0, internalType, width, height, 0, internalType, GL_UNSIGNED_BYTE, face)
-            else:
-                glCompressedTexImage2D(target, 0, internalType, width, height, 0, face)
-        glTexParameteri(GL_TEXTURE_CUBE_MAP, GL_TEXTURE_MIN_FILTER, GL_LINEAR)
-        glTexParameteri(GL_TEXTURE_CUBE_MAP, GL_TEXTURE_MAG_FILTER, GL_LINEAR)
-        for wrap in (GL_TEXTURE_WRAP_S, GL_TEXTURE_WRAP_T, GL_TEXTURE_WRAP_R):
-            glTexParameteri(GL_TEXTURE_CUBE_MAP, wrap, GL_CLAMP_TO_EDGE)
-        glBindTexture(GL_TEXTURE_CUBE_MAP, 0)
-        self.loadedTextures[name] = textureId
-        self.textureTargets[textureId] = GL_TEXTURE_CUBE_MAP
-        self.textureSizes[textureId] = width
-        return textureId
-
-    def loadTextureFromData(self, name, data, width, height, internalType):
-        textureId = glGenTextures(1)
-        glBindTexture(GL_TEXTURE_2D, textureId)
-        glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MIN_FILTER, GL_LINEAR)
-        glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MAG_FILTER, GL_LINEAR)
-        glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_WRAP_S, GL_REPEAT)
-        glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_WRAP_T, GL_REPEAT)
-
-        if internalType == GL_RGB or internalType == GL_RGBA:
-            glPixelStorei(GL_UNPACK_ALIGNMENT, 1)  # rows are tightly packed (GL expects 4-byte rows)
-            glTexImage2D(GL_TEXTURE_2D, 0, internalType, width, height, 0, internalType, GL_UNSIGNED_BYTE, data)
-        else:
-            glCompressedTexImage2D(GL_TEXTURE_2D, 0, internalType, width, height, 0, data)
-
-        self.loadedTextures[name] = textureId
-        return textureId
+    def loadTextureFromData(self, name, data, width, height, fmt, faces=1):
+        """A texture (`faces` 6: a cube map, its faces +X -X +Y -Y +Z -Z stored one after
+        another) from RGBA ("rgba"), RGB ("rgb") or BC1-3 ("bc1".."bc3") data."""
+        data = bytes(data or b"")
+        if fmt == "rgb":
+            n = width * height * faces
+            rgb = np.frombuffer(data, np.uint8)[:n * 3]
+            if len(rgb) < n * 3:
+                rgb = np.concatenate([rgb, np.zeros(n * 3 - len(rgb), np.uint8)])
+            data = np.concatenate([rgb.reshape(n, 3), np.full((n, 1), 255, np.uint8)], axis=1).tobytes()
+            fmt = "rgba"
+        elif fmt.startswith("bc") and faces > 1:
+            # each face of whole blocks (the data may carry mips after each face)
+            block = 8 if fmt == "bc1" else 16
+            face = (width + 3) // 4 * ((height + 3) // 4) * block
+            stride = len(data) // faces
+            data = b"".join(data[f * stride:f * stride + face] for f in range(faces))
+        elif fmt == "rgba" and faces > 1:
+            face = width * height * 4
+            stride = len(data) // faces
+            data = b"".join(data[f * stride:f * stride + face] for f in range(faces))
+        texture = self.renderer.texture(width, height, data, "rgba8unorm" if fmt == "rgba" else fmt,
+                                        layers=faces if faces == 6 and width == height else 1)
+        self.loadedTextures[name] = texture
+        return texture

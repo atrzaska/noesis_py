@@ -1,8 +1,6 @@
 """The viewer's help icon: a "?" ring in the top-right corner of the preview that lists the
 controls while the mouse is over it (shown right away, as openoesis-gui's)."""
-import pygame
-from OpenGL.GL import *
-from NoesisOverlay import Text, orthoPass, rect
+from NoesisOverlay import Image, Text
 
 #: (keys, what they do), in the order the help lists them
 KEYBINDS = [
@@ -59,9 +57,11 @@ class HelpIcon:
         self.keybinds = keybinds
         self._fonts = None
         self._text = Text()
+        self._icons = {}
 
     def fonts(self):
         if self._fonts is None:
+            import pygame
             pygame.font.init()
             self._fonts = (pygame.font.Font(None, 22 * self.scale), pygame.font.Font(None, 17 * self.scale))
             self._fonts[1].set_bold(False)
@@ -80,61 +80,57 @@ class HelpIcon:
     def text(self, font, string, colour, bold=False):
         return self._text.render(font, string, colour, bold)
 
-    def blit(self, data, w, h, x, y, size):
-        """RGBA text at window position (x, y from the top-left)."""
-        Text.blit(data, w, h, x, y, size)
-
-    def draw(self, size, mouse):
-        with orthoPass(size):
-            hovered = self.hovered(size, mouse)
-            self.drawIcon(size, hovered)
-            if hovered:
-                self.drawPanel(size)
-
-    def drawIcon(self, size, hovered):
-        import math
-        x, y, s = self.rect(size)
-        cx, cy, r = x + s / 2.0, y + s / 2.0, s / 2.0
-        n = 48
+    def draw(self, layer, size, mouse):
+        """Into `layer` (NoesisOverlay.Layer) over a preview of `size` pixels."""
+        hovered = self.hovered(size, mouse)
+        self.drawIcon(layer, size, hovered)
         if hovered:
-            # only the ring and the "?" over the preview; a faint fill while hovered
-            glColor4f(1.0, 1.0, 1.0, 30 / 255.0)
-            glBegin(GL_TRIANGLE_FAN)
-            glVertex2f(cx, cy)
-            for i in range(n + 1):
-                a = 2 * math.pi * i / n
-                glVertex2f(cx + r * math.cos(a), cy + r * math.sin(a))
-            glEnd()
-        glColor4f(220 / 255.0, 220 / 255.0, 220 / 255.0, 1.0)
-        glLineWidth(1.5 * self.scale)
-        glEnable(GL_LINE_SMOOTH)
-        glBegin(GL_LINE_LOOP)
-        for i in range(n):
-            a = 2 * math.pi * i / n
-            glVertex2f(cx + r * math.cos(a), cy + r * math.sin(a))
-        glEnd()
-        data, (w, h) = self.text(self.fonts()[0], "?", (255, 255, 255))
-        self.blit(data, w, h, cx - w / 2.0, cy - h / 2.0, size)
+            self.drawPanel(layer, size)
 
-    def drawPanel(self, size):
+    def iconImage(self, hovered):
+        """The ring (a faint fill while hovered), antialiased, with a 2 pixel margin."""
+        key = ("help icon", self.scale, hovered)
+        if self._icons.get(key) is None:
+            import pygame
+            s = self.SIZE * self.scale
+            side = s + 4
+            surf = pygame.Surface((side, side), pygame.SRCALPHA)
+            c = side / 2.0
+            r = s / 2.0
+            if hovered:
+                pygame.draw.circle(surf, (255, 255, 255, 30), (c, c), r)
+            width = max(1, int(round(1.5 * self.scale)))
+            pygame.draw.aacircle(surf, (220, 220, 220, 255), (c, c), r + width / 2.0, width)
+            self._icons[key] = Image(key, pygame.image.tobytes(surf, "RGBA"), side, side)
+        return self._icons[key]
+
+    def drawIcon(self, layer, size, hovered):
+        x, y, s = self.rect(size)
+        cx, cy = x + s / 2.0, y + s / 2.0
+        icon = self.iconImage(hovered)
+        layer.image(icon, cx - icon.width / 2.0, cy - icon.height / 2.0)
+        mark = self.text(self.fonts()[0], "?", (255, 255, 255))
+        layer.image(mark, cx - mark.width / 2.0, cy - mark.height / 2.0)
+
+    def drawPanel(self, layer, size):
         font = self.fonts()[1]
         pad, gap = self.PAD * self.scale, 12 * self.scale
         rows = [(self.text(font, k, (255, 255, 255), True), self.text(font, d, (210, 210, 210))) for k, d in self.keybinds]
         notes = [self.text(font, l, (210, 210, 210)) for l in MOUSE_HELP]
-        keyW = max(k[1][0] for k, _ in rows)
-        descW = max(d[1][0] for _, d in rows)
-        lineH = max(max(k[1][1], d[1][1]) for k, d in rows) + 4 * self.scale
-        width = int(max(keyW + gap + descW, max(n[1][0] for n in notes)) + 2 * pad)
+        keyW = max(k.width for k, _ in rows)
+        descW = max(d.width for _, d in rows)
+        lineH = max(max(k.height, d.height) for k, d in rows) + 4 * self.scale
+        width = int(max(keyW + gap + descW, max(n.width for n in notes)) + 2 * pad)
         height = int(lineH * (len(rows) + len(notes)) + 6 * self.scale + 2 * pad)
         x0, y0, s = self.rect(size)
         left, top = max(0, x0 + s - width), y0 + s + 6 * self.scale
-        rect(left, top, left + width, top + height, (0.06, 0.06, 0.07, 0.92))
+        layer.rect(left, top, left + width, top + height, (0.06, 0.06, 0.07, 0.92))
         y = top + pad
-        for (kd, (kw, kh)), (dd, (dw, dh)) in rows:
-            self.blit(kd, kw, kh, left + pad, y, size)
-            self.blit(dd, dw, dh, left + pad + keyW + gap, y, size)
+        for k, d in rows:
+            layer.image(k, left + pad, y)
+            layer.image(d, left + pad + keyW + gap, y)
             y += lineH
         y += 6 * self.scale
-        for nd, (nw, nh) in notes:
-            self.blit(nd, nw, nh, left + pad, y, size)
+        for n in notes:
+            layer.image(n, left + pad, y)
             y += lineH
