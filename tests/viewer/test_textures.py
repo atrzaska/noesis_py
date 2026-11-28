@@ -43,3 +43,17 @@ def test_image_extensions():
             self.format, self.loadRGBA = fmt, rgba
     exts = imageExtensions([H(".pvr", True), H(".pmx", None), H(".PNG;.astc", True)])
     assert exts[:2] == [".png", ".tga"] and exts[-2:] == [".pvr", ".astc"] and ".pmx" not in exts
+
+
+def test_model_materials_with_none_lists():
+    """NoeModelMaterials(None, None) passes validateListType; the viewer reads it as empty
+    (fmt_stl's models: an rpgSetMaterial name without materials)."""
+    from types import SimpleNamespace
+    from inc_noesis import NoeModelMaterials
+    from NoesisLoader import NoesisLoader
+
+    loader = NoesisLoader.__new__(NoesisLoader)
+    loader.modelMats = NoeModelMaterials(None, None)
+    assert loader.material("stlmaterial") is None
+    assert loader.textureListEntry("stlmaterial") is None
+    assert loader.nextPass(SimpleNamespace(nextPass="x")) is None

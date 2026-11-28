@@ -239,7 +239,7 @@ class NoesisLoader:
         self.buffers = [MeshBuffers(m, boneCount) for m in self.meshes]
         self.vertexColors, self.flatNormals = shading.modelFacts(
             [(b.normals if b.hasNormals else None, b.colors) for b in self.buffers])
-        mats = self.modelMats.matList if self.modelMats else []
+        mats = (self.modelMats.matList or []) if self.modelMats else []
         gamma = any(shading.flags(m) & shading.NMATFLAG_GAMMACORRECT for m in mats)
         axis = options.lightAxis() if options else 2
         # placed once from the bind pose: they stay put during animation, as in Noesis
@@ -288,7 +288,7 @@ class NoesisLoader:
     def material(self, materialName):
         if not materialName or not self.modelMats:
             return None
-        return next((x for x in self.modelMats.matList if x.name == materialName), None)
+        return next((x for x in self.modelMats.matList or [] if x.name == materialName), None)
 
     def nextPass(self, material):
         """The material's setNextPass material (a NoeMaterial, a matList index or a name)."""
@@ -296,7 +296,7 @@ class NoesisLoader:
         if nextPass is None or nextPass == "" or (isinstance(nextPass, int) and nextPass < 0):
             return None
         if isinstance(nextPass, int):
-            mats = self.modelMats.matList if self.modelMats else []
+            mats = (self.modelMats.matList or []) if self.modelMats else []
             return mats[nextPass] if nextPass < len(mats) else None
         if isinstance(nextPass, str):
             return self.material(nextPass)
@@ -429,7 +429,7 @@ class NoesisLoader:
     def textureListEntry(self, name):
         if not name or not self.modelMats:
             return None
-        return next((x for x in self.modelMats.texList if x.name == name), None)
+        return next((x for x in self.modelMats.texList or [] if x.name == name), None)
 
     def textureByName(self, name):
         """The texture for a model texture name (2D or cube), loading it on first use."""
