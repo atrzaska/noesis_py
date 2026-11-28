@@ -51,6 +51,29 @@ def test_fit_distance_keeps_the_box_in_view():
     assert math.isclose(d, (0.5 + 2.0 / math.tan(math.radians(30))) * 1.05, rel_tol=1e-9)
 
 
+def test_fit_points_fills_the_view():
+    """X: a long thin diagonal bar at an angle fills the view, centred (openoesis-gui's
+    fit_points_fills_the_view); its box corners would leave wide gaps."""
+    cam = OrbitCamera()
+    cam.yaw, cam.pitch = 35.0, -25.0
+    t = np.linspace(0.0, 1.0, 101)[:, None]
+    pts = np.concatenate([np.hstack([t * 4.0, t * 3.0 + dy, t * 3.0 + dz])
+                          for dy, dz in ((0, 0), (0.3, 0), (0, 0.3), (0.3, 0.3))])
+    aspect = 1.5
+    lo, hi = framingBox(pts)
+    boxDistance = cam.fitDistance(lo, hi, aspect)
+    cam.fit(pts, aspect)
+    mvp = cam.projection(aspect) @ cam.view()
+    clip = np.hstack([pts, np.ones((len(pts), 1))]) @ mvp.T
+    assert (clip[:, 3] > 0).all()
+    ndc = clip[:, :2] / clip[:, 3:4]
+    (x0, y0), (x1, y1) = ndc.min(axis=0), ndc.max(axis=0)
+    assert x0 >= -1 and x1 <= 1 and y0 >= -1 and y1 <= 1
+    assert abs(x0 + x1) < 1e-6 and abs(y0 + y1) < 1e-6
+    assert math.isclose(max(x1 - x0, y1 - y0) / 2, 1 / 1.05, rel_tol=1e-6)
+    assert boxDistance > cam.distance * 1.3
+
+
 def test_clip_planes_cover_the_scene():
     cam = OrbitCamera(distance=10.0)
     cam.bounds = boundingSphere([(-1, -1, -1), (1, 1, 1)])

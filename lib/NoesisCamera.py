@@ -164,15 +164,56 @@ class OrbitCamera:
             d = max(d, z + abs(q @ right) / tanH, z + abs(q @ up) / tanV)
         return max(d * 1.05, 1e-3)
 
+    def fitPoints(self, points, lo, hi, aspect):
+        """(pivot, distance) at which the points that lie in the box (lo, hi; framingBox's, so
+        far outliers are left out) fill the view at the current angles, field of view and
+        aspect, 5% in from the edges, as openoesis-gui's fit_points. The pivot moves only across
+        the view (at the box centre's depth), so the projected extents are centred; None without
+        such points."""
+        p = np.asarray(points, np.float64).reshape(-1, 3)
+        lo, hi = np.asarray(lo, np.float64), np.asarray(hi, np.float64)
+        p = p[np.all((p >= lo) & (p <= hi), axis=1)]
+        if not len(p):
+            return None
+        origin = (lo + hi) / 2
+        tanV = math.tan(math.radians(self.fovY) / 2) / 1.05
+        tanH = tanV * max(aspect, 1e-3)
+        right, up, back = self.right(), self.up(), -self.forward()
+        q = p - origin
+        x, y, z = q @ right, q @ up, q @ back
+        # a point (x, y across the view, z towards the camera) is in view from distance d with the
+        # pivot moved by c when |x - c| <= tan * (d - z); the smallest d is the mean of
+        # max(z + x / tan) and max(z - x / tan), at c = tan * (their difference) / 2
+        m = [np.max(z + x / tanH), np.max(z - x / tanH), np.max(z + y / tanV), np.max(z - y / tanV)]
+        dh, dv = (m[0] + m[1]) / 2, (m[2] + m[3]) / 2
+        # never on top of a point (a thin part pointing at the camera)
+        d = max(dh, dv, np.max(z) + np.linalg.norm(hi - lo) * 0.05, 1e-3)
+
+        def centre(v, closed, exact):
+            # the offset that centres one axis's projected extent from d (closed form where that
+            # axis decides d, else bisection: the extent's ends fall as the offset grows)
+            if exact:
+                return closed
+            a, b = v.min(), v.max()
+            for _ in range(40):
+                c = (a + b) / 2
+                s = (v - c) / (d - z)
+                a, b = (c, b) if s.min() + s.max() > 0 else (a, c)
+            return (a + b) / 2
+
+        cx = centre(x, tanH * (m[0] - m[1]) / 2, d == dh)
+        cy = centre(y, tanV * (m[2] - m[3]) / 2, d == dv)
+        return origin + right * cx + up * cy, d
+
     def fit(self, points, aspect):
-        """X (center model): the points' framing box centred and all in view at the current
-        angles."""
+        """X (center model): the points (those in their framing box) centred and filling the
+        view at the current angles."""
         box = framingBox(points)
         if box is None:
             return
-        lo, hi = box
-        self.center = (lo + hi) / 2
-        self.distance = self.fitDistance(lo, hi, aspect)
+        fitted = self.fitPoints(points, box[0], box[1], aspect)
+        if fitted is not None:
+            self.center, self.distance = fitted
 
     def clipPlanes(self):
         """(near, far): near a fraction of the distance to the pivot, far just past the scene's
