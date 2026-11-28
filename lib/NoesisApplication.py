@@ -50,13 +50,14 @@ def viewerOptions(options):
 
 def optionArgs():
     """{option name: whether it takes an argument} of noesis_py's options, Noesis' texture
-    export options (openoesis/texexport.py) and the options plugins registered with
-    noesis.addOption. Needs the plugins loaded."""
-    from openoesis import texexport
+    export options (openoesis/texexport.py), -smoothnorm (openoesis/smoothnorm.py) and the
+    options plugins registered with noesis.addOption. Needs the plugins loaded."""
+    from openoesis import smoothnorm, texexport
 
     out = dict(OUTPUT_OPTIONS)
     out.update(VIEWER_OPTIONS)
     out.update(texexport.OPTIONS)
+    out.update(smoothnorm.OPTIONS)
     out.update(noesis.host.options())
     return out
 
@@ -243,6 +244,9 @@ class NoesisApplication:
                 options = NoesisPreviewOptions.PreviewOptions.afterLoad(rapi.previewOptions)
             if not ok and not models:  # Noesis wants 1; tolerate plugins returning None
                 continue
+            # the engine's pass over a loaded model: -smoothnorm
+            from openoesis import smoothnorm
+            smoothnorm.apply(models, sys.stdout.write)
             self.models.extend(models)
             self.files.append(NoesisPreviewOptions.PreviewFile(file, models, options))
             return handler

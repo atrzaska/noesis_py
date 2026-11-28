@@ -35,6 +35,7 @@ pygame-ce (fonts and image files), wgpu, rendercanvas and glfw (the preview).
     noesis --plugins ~/my_plugins model.bin  # extra plugin folder (repeatable), searched first
     noesis --help                          # usage and every option the plugins registered
     noesis model.pmx -pmxvmd m.vmd --frame 600   # start paused at animation frame 600
+    noesis model.stl -smoothnorm 0.1       # Noesis' -smoothnorm: smooth vertex normals (0.1 unit tolerance)
     DEBUG=true noesis model.fbx
     test                                   # run the API tests (pytest)
 
