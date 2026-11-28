@@ -33,7 +33,8 @@ Reading:
 - Axes: kept as stored (right-handed, Z up: the build platform), as Noesis' STL reader keeps
   STL's; no axis change. The loader sets the preview's angle offset (setPreviewOption
   "setAngOfs" "0 270 0"), so the preview shows the model upright with its front (-Y) towards
-  the camera; the vertex data stays Z up.
+  the camera, and "lightAxis" "2", so its lights sit in front and behind (Y) rather than above
+  and below (Z); the vertex data stays Z up.
 - Normals: 3MF has none; flat normals are generated (rpgFlatNormals, as Noesis' STL reader),
   which shows faceted CAD meshes as they are meant; then rpgOptimize welds identical vertices.
 - Winding: 3MF's triangles are counter-clockwise seen from outside, as Noesis' (glTF, STL):
@@ -680,6 +681,8 @@ class TmfLoader:
         mdlList.append(mdl)
         # Z up: the preview shows the model upright with its front (-Y) towards the camera
         rapi.setPreviewOption("setAngOfs", "0 270 0")
+        # the lights in front and behind (Y: (2 + 2) % 3), not above and below (Z)
+        rapi.setPreviewOption("lightAxis", "2")
         return 1
 
 

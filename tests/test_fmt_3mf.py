@@ -145,6 +145,7 @@ def test_cube():
     rapi.this.previewOptions.pop("setAngOfs", None)
     mdl = load(package(model_xml(cube(), '<item objectid="1"/>')))
     assert rapi.getPreviewOption("setAngOfs") == "0 270 0"  # Z up, shown upright
+    assert rapi.getPreviewOption("lightAxis") == "2"  # lights in front and behind
     assert [m.name for m in mdl.meshes] == ["cube"]
     assert mdl.meshes[0].matName == "3mf_default"
     tris = all_corners(mdl)

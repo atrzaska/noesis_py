@@ -7,7 +7,9 @@ are tokenized like Noesis' Parse_GetNextToken; the mesh takes the name of the la
 "solid <name>" (binary files: "stlmesh"), the material is "stlmaterial".
 
 Unlike noesis_misc.dll's loader, the preview angle offset is set to "0 270 0" (setAngOfs): STL is
-Z-up, and the preview then shows it upright, front (-Y) facing the camera. The data is not changed.
+Z-up, and the preview then shows it upright, front (-Y) facing the camera; lightAxis "2" puts the
+preview's two lights on Y, in front of and behind it as for a Y-up model (on the default Z they
+would sit above and below it). The data is not changed.
 
 Writing produces binary STL: the header "STL File created by Noesis", every triangle of every
 mesh with its normal from Math_PlaneFromPoints (normalized again) and a zero attribute word.
@@ -191,6 +193,8 @@ def stlLoadModel(data, mdlList):
     # openoesis: STL is Z-up (a printer's build plate), so the preview shows it upright with its
     # front (-Y) towards the camera; Noesis' loader sets no angle offset (its view looks down Z)
     rapi.setPreviewOption("setAngOfs", "0 270 0")
+    # the lights in front and behind (Y: (2 + 2) % 3), not above and below (Z)
+    rapi.setPreviewOption("lightAxis", "2")
     return 1
 
 

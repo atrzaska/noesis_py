@@ -205,3 +205,4 @@ def test_app_load_and_cli(tmp_path):
 def test_preview_shows_z_up_upright(clean_state):
     load(binarySTL(TRIS))
     assert rapi.getPreviewOption("setAngOfs") == "0 270 0"
+    assert rapi.getPreviewOption("lightAxis") == "2"
