@@ -1,5 +1,6 @@
 """Shadows (the 2 key; not in Noesis, off renders as Noesis does), as openoesis-gui casts them
-(render.rs): a directional light from the first drawn model's first light towards the scene,
+(render.rs): a directional light from the first drawn model's first light's side towards the
+scene, raised to at least 45 degrees above the horizon (shadowLightDir),
 an orthographic shadow map fitted to what the camera looks at (camera.rs shadow_focus), depth
 over the whole scene so whatever stands between the light and the focus casts; meshes around
 the whole shadowed area (sky domes, cloud shells, floors) cast none; receivers look the map up
@@ -79,6 +80,24 @@ def encloses(bounds, center, radius):
     return r > 0.75 * radius and float(np.linalg.norm(np.asarray(c) - np.asarray(center))) < r
 
 
+def shadowLightDir(direction, up):
+    """The direction shadows are cast from (towards the light): the light's, raised to at least
+    45 degrees above the horizon of `up` (openoesis render.rs shadow_light_dir). Noesis' preview
+    lights sit level with the model on its light axis, so their shadows would fall sideways onto
+    walls and never reach the floor."""
+    d, up = np.asarray(direction, np.float64), np.asarray(up, np.float64)
+    height = float(d @ up)
+    across = d - up * height
+    side = float(np.linalg.norm(across))
+    if side < 1e-6:
+        # straight above stays; straight below comes from above
+        return up.copy()
+    if height >= side:
+        return d
+    v = across / side + up
+    return v / np.linalg.norm(v)
+
+
 class ShadowFit:
     """The shadow map's light view-projection (`viewProj`), one texel in world units
     (`texel`), the receivers' normal offset (`offset`) and the area fitted to the focus
@@ -89,9 +108,10 @@ class ShadowFit:
         self.viewProj, self.texel, self.offset, self.area = viewProj, texel, offset, area
 
 
-def fitShadow(models, focus=None, size=SHADOW_SIZE):
+def fitShadow(models, focus=None, size=SHADOW_SIZE, up=(0.0, 1.0, 0.0)):
     """The shadow map for the drawn models, each (posed centre, bind radius, first light
-    position); `focus` the camera's (centre, radius). None without models."""
+    position); `focus` the camera's (centre, radius); `up` the scene's up axis. None without
+    models."""
     if not models:
         return None
     centers = np.array([m[0] for m in models], np.float64)
@@ -99,7 +119,7 @@ def fitShadow(models, focus=None, size=SHADOW_SIZE):
     sceneR = max(max(float(np.linalg.norm(c - sceneCenter)) + float(r) for c, r, _ in models), 1e-3) * 1.05
     d = np.asarray(models[0][2], np.float64) - sceneCenter
     n = float(np.linalg.norm(d))
-    direction = d / n if n > 0.0 and np.isfinite(n) else np.array([0.0, 0.0, 1.0])
+    direction = shadowLightDir(d / n if n > 0.0 and np.isfinite(n) else np.array([0.0, 0.0, 1.0]), up)
     up = np.array([0.0, 0.0, 1.0]) if abs(direction[1]) > 0.99 else np.array([0.0, 1.0, 0.0])
     area = None
     center, r = sceneCenter, sceneR

@@ -224,7 +224,9 @@ class NoesisViewer:
         models = [(loader.posedCenter(), loader.radius, loader.lights[0]["pos"]) for _, _, loader in shown]
         inv = np.linalg.inv(self.camera.view())
         focus = NoesisShadows.shadowFocus(inv[:3, 3], self.camera.center, self.camera.fovY, self.aspect())
-        return NoesisShadows.fitShadow(models, focus)
+        # the orbit frame's up in world space (the camera basis turns world into the orbit frame)
+        up = self.camera.basis.T @ np.array([0.0, 1.0, 0.0])
+        return NoesisShadows.fitShadow(models, focus, up=up / np.linalg.norm(up))
 
     def drawScene(self):
         """Renders the models shown into the renderer's target."""

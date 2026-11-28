@@ -19,8 +19,20 @@ def test_look_at_and_ortho():
     assert np.allclose(p @ (0, 0, -1, 1), (0, 0, -1, 1)) and np.allclose(p @ (0, 0, -9, 1), (0, 0, 1, 1))
 
 
+def test_shadow_light_is_raised_to_45_degrees():
+    """openoesis render.rs shadow_light_is_raised_to_45_degrees."""
+    s = math.sqrt(0.5)
+    assert np.allclose(ns.shadowLightDir((0, 0, 1), (0, 1, 0)), (0, s, s))
+    assert np.allclose(ns.shadowLightDir((s, -s, 0), (0, 1, 0)), (s, s, 0))
+    high = np.array([0.3, 1.0, 0.2]) / np.linalg.norm([0.3, 1.0, 0.2])
+    assert np.array_equal(ns.shadowLightDir(high, (0, 1, 0)), high)
+    assert np.allclose(ns.shadowLightDir((0, -1, 0), (0, 1, 0)), (0, 1, 0))
+    # a Z-up scene (setAngOfs)
+    assert np.allclose(ns.shadowLightDir((0, -1, 0), (0, 0, 1)), (0, -s, s))
+
+
 def test_fit_whole_scene_and_focus():
-    # one model at the origin, radius 1, its light far along +z
+    # one model at the origin, radius 1, its light far along +z (shadows from 45 degrees up)
     models = [((0.0, 0.0, 0.0), 1.0, (0.0, 0.0, 30.0))]
     fit = ns.fitShadow(models)
     r = 1.05
