@@ -15,9 +15,9 @@ from rapi.imageops import (imageDecodeRaw, imageDecodeDXT, imageDecodeRawPal, im
     imageNormalSwizzle, imageExpandU8Normals, imagePackU8Normals, imageGetDDSFromDXT,
     imageGetTGAFromRGBA32, imageWritePNGBuffer,
     imageInterpolatedSample, imageKernelProcess, imageGetTexRGBAFloat,
-    imageUntile360DXT, imageUntile360Raw, imageFromMortonOrder, imageToMortonOrder,
-    imageUntwiddlePSP, imageTwiddlePSP, imageUntwiddlePS2, imageTwiddlePS2,
-    imagePS2WriteAndReadback32)
+    imageEncodeDXT, imageDXTRemoveFlatFractionBlocks, imageUntile360DXT, imageUntile360Raw,
+    imageFromMortonOrder, imageToMortonOrder, imageUntwiddlePSP, imageTwiddlePSP,
+    imageUntwiddlePS2, imageTwiddlePS2, imagePS2WriteAndReadback32)
 from rapi.decomp import (decompInflate, getInflatedSize, compressDeflate, decompLZMA, decompLZ4,
     decompLZO, decompPRS, getPRSSize, decompLZNT1, getLZNT1Size, decompLZS01)
 from rapi.Context import Context
@@ -152,12 +152,6 @@ def getLZHMeltSize(*args):
 def imageDecodePVRTC(data, width, height, bitsPerPixel, decodeFlags = 0):
     # TODO: not a real decode yet: returns a 1/8-size image of the blocks' colour A (see TODO)
     return pvr.decode(data, width, height, bitsPerPixel)
-
-def imageDXTRemoveFlatFractionBlocks(*args):
-    logNotImplementedMethod('imageDXTRemoveFlatFractionBlocks', locals())
-
-def imageEncodeDXT(data, sourcePixelStrideInBytes, width, height, encodeFormat):
-    logNotImplementedMethod('imageEncodeDXT', locals())
 
 def imageGaussianBlur(data, width, height, unk_2_0):
     logNotImplementedMethod('imageGaussianBlur', locals())

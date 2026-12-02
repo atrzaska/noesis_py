@@ -8,7 +8,7 @@ import zlib
 import numpy as np
 
 from noesis import pyarg
-from rapi import image, palette, tiling
+from rapi import image, palette, tiling, dxtencode
 
 F32 = np.float32
 
@@ -172,6 +172,36 @@ def imageFlipRGBA32(data, width, height, horizontal, vertical):
     if out is None:
         _fail("Bad params.")
     return out
+
+
+# --- DXT encoding (rapi/dxtencode.py) ---
+
+def imageEncodeDXT(data, sourcePixelStrideInBytes, width, height, encodeFormat):
+    """Noesis_EncodeDXT: BC1-BC5 blocks (NOE_ENCODEDXT_* or the DXT1/3/5, ATI1/2 FOURCCs) of
+    an image with `sourcePixelStrideInBytes` bytes per pixel. BC6H/BC7 are not implemented."""
+    stride, width, height = (pyarg.cint(v) for v in (sourcePixelStrideInBytes, width, height))
+    fmt = pyarg.cint(encodeFormat)
+    if width < 1 or height < 1:
+        _fail("Bad params.")
+    src = _buffer(data)
+    if stride * width * height > len(src):
+        _fail("Source buffer is not large enough for the supplied parameters.")
+    out = dxtencode.encodeDXT(src, width, height, stride, fmt)
+    if out is None:
+        _fail("DXT encoding error.")
+    return out
+
+
+def imageDXTRemoveFlatFractionBlocks(data, fmt):
+    """Colour blocks using only the interpolated colours rewritten to use them as endpoints;
+    fmt is NOESISTEX_DXT1/3/5."""
+    fmt = pyarg.cint(fmt)
+    src = _get(data)
+    if src is None or not len(src):
+        _fail("Bad params.")
+    if not 3 <= fmt <= 5:
+        _fail("Bad texture format.")
+    return _out(dxtencode.removeFlatFractionBlocks(src, fmt))
 
 
 # --- tiling and swizzling (rapi/tiling.py) ---
