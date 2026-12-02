@@ -41,7 +41,7 @@ from rapi.host import (getInputName, getOutputName, getLastCheckedName, checkFil
     toolExportGData, parseInstanceOptions, processCommands, simulateDragAndDrop, forcePreviewAnimUI,
     getInternalViewData, setInternalViewData)
 from rapi.bones import (multiplyBones, createBoneMap, getFlatWeights)
-from rapi.anim import (mergeKeyFramedFloats)
+from rapi.anim import (mergeKeyFramedFloats, createProceduralAnim)
 from util import logNotImplementedMethod
 
 # state
@@ -59,9 +59,6 @@ this.extensionMethods = {}  # callExtensionMethod: name -> callable
 this.gdata = None  # toolLoadGData/toolSetGData models
 this.gdataSelected = 0
 this.previewOptions = {}
-
-def createProceduralAnim(bones, animations, numFrames):
-    logNotImplementedMethod('createProceduralAnim', locals())
 
 def createTriStrip(triangles, stripEnder=-1):
     """A triangle strip for a list/tuple of triangle list indices (each 0..0xFFFF), as a tuple
