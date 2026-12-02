@@ -197,7 +197,6 @@ To view a list of not implemented methods please run (`ag` program is required):
 
 - morph playback in the preview (meshes have their morph frames)
 - noesis tools menu (tools register, but there is no UI to run them)
-- full pvr support
 
 
 # Configuration

@@ -1,4 +1,4 @@
-"""ETC/EAC, PICA200, ASTC decoding and the LZJag/Huffman/Sega Channel SA coders give the same
+"""PVRTC, ETC/EAC, PICA200, ASTC decoding and the LZJag/Huffman/Sega Channel SA coders give the same
 bytes as openoesis (Rust, after the engine and noesis_misc): MD5s of openoesis' output on these
 inputs (captured from openoesis main)."""
 import hashlib
@@ -105,9 +105,28 @@ def rnc_method2():
             + packed)
 
 
+def pvrtc_data(n, seed, mask=0):
+    """n bytes of random PVRTC blocks; `mask` is ORed into every colour word (0x8001: PVRTC2
+    hard transitions with the mode bit set, so most blocks take those paths)."""
+    w = list(struct.unpack("<%dI" % (n // 4), lcg(n, seed)))
+    for i in range(1, len(w), 2):
+        w[i] |= mask
+    return struct.pack("<%dI" % len(w), *w)
+
+
 TEXT = (b"the quick brown fox jumps over the lazy dog; " * 40) + lcg(300, 9)
 
 CASES = [
+    ("pvrtc4", lambda: rapi.imageDecodePVRTC(pvrtc_data(512, 20), 32, 32, 4)),
+    ("pvrtc2", lambda: rapi.imageDecodePVRTC(pvrtc_data(512, 21), 64, 32, 2)),
+    ("pvrtc2_mode", lambda: rapi.imageDecodePVRTC(pvrtc_data(512, 22, 1), 64, 32, -2)),
+    ("pvrtc4_bicubic", lambda: rapi.imageDecodePVRTC(pvrtc_data(256, 23), 32, 16, 4, 4)),
+    ("pvrtc2_bicubic_linear", lambda: rapi.imageDecodePVRTC(pvrtc_data(256, 24, 1), 64, 16, 2, 6)),
+    ("pvrtc2_4bpp_hard", lambda: rapi.imageDecodePVRTC(pvrtc_data(512, 25, 0x8001), 32, 32, 4, 1)),
+    ("pvrtc2_4bpp_rotate", lambda: rapi.imageDecodePVRTC(pvrtc_data(512, 26, 0x8001), 32, 32, 4, 1 | 2 | 8)),
+    ("pvrtc2_2bpp_no_or", lambda: rapi.imageDecodePVRTC(pvrtc_data(512, 27, 0x8000), 64, 32, 2, 1 | 16)),
+    ("pvrtc4_nonsquare", lambda: rapi.imageDecodePVRTC(pvrtc_data(128, 28), 32, 8, 4)),
+    ("pvrtc4_odd", lambda: rapi.imageDecodePVRTC(pvrtc_data(64, 29), 13, 9, 4, 4)),
     ("etc_rgb", lambda: rapi.imageDecodeETC(etc_data(16 * 12 // 2, 1), 16, 12, "RGB")),
     ("etc_rgba", lambda: rapi.imageDecodeETC(etc_data(16 * 12, 2), 16, 12, "RGBA")),
     ("etc_rgba1", lambda: rapi.imageDecodeETC(etc_data(16 * 12 // 2, 3), 18, 13, "sRGBA1")),
@@ -130,6 +149,16 @@ CASES = [
 
 
 EXPECTED = {
+    "pvrtc4": "66b87fdab80cb522a9efa7dc49fd6a9a",
+    "pvrtc2": "82f6376964422639bee92813d1ce8518",
+    "pvrtc2_mode": "ea8c2075088919c77a7b09a08b8e853b",
+    "pvrtc4_bicubic": "aa72186bafae6ead70d10584f42dac35",
+    "pvrtc2_bicubic_linear": "5bbd59f8fb2b8fb0de68bb090cd87c58",
+    "pvrtc2_4bpp_hard": "affa5a60401b8ae4f092f967610318d1",
+    "pvrtc2_4bpp_rotate": "75b15698620e8b5986d499119065211d",
+    "pvrtc2_2bpp_no_or": "5f697ddff79889080a02a219a7815aa8",
+    "pvrtc4_nonsquare": "3cce42953873bbbcd51dc408f65bcdbd",
+    "pvrtc4_odd": "90577cbfe9f4f778f1753c3d1d066be7",
     "etc_rgb": "0ddce22daa2fd24275835fa5b04f5003",
     "etc_rgba": "f3fc7619d328a2f5f09d858dcfff3e6a",
     "etc_rgba1": "da92511f6d2ec62c68d4edc1b27c7992",

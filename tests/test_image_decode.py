@@ -452,7 +452,6 @@ def test_dxt_remove_flat_fraction_blocks():
 # --- PVRTC / ETC / PICA200 / ASTC ---------------------------------------------------------
 
 
-@pytest.mark.skip(reason="PVRTC/ETC/PICA200/ASTC decoders are not ported to noesis_py")
 def test_decode_pvrtc_solid():
     # every word: modulation 0, colour A and B opaque white (RGB555 with the opaque bit)
     word = struct.pack("<II", 0, 0xFFFFFFFF)

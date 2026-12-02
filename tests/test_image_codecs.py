@@ -1,10 +1,12 @@
-"""ETC/EAC, PICA200 and ASTC decoders: openoesis' Rust unit tests (image_codecs/etc.rs,
-astc.rs) ported to the noesis_py modules and the rapi functions."""
+"""PVRTC, ETC/EAC, PICA200 and ASTC decoders: openoesis' Rust unit tests (image_codecs/
+pvrtc.rs, etc.rs, astc.rs) ported to the noesis_py modules and the rapi functions."""
 import numpy as np
 import pytest
 
 import rapi
-from rapi import astc, etc
+import struct
+
+from rapi import astc, etc, pvr
 
 
 def u8(b):
@@ -13,6 +15,53 @@ def u8(b):
 
 def pixels(out):
     return [tuple(out[i:i + 4]) for i in range(0, len(out), 4)]
+
+
+# --- PVRTC (pvrtc.rs) ---
+
+
+def pvrtc_image(modulation, color, blocks):
+    return struct.pack("<II", modulation, color) * blocks
+
+
+def test_pvrtc_uniform_4bpp():
+    # colour A opaque white, colour B translucent black
+    white = pvr.decode(pvrtc_image(0, 0x0000fffe, 4), 8, 8, 4, 0)
+    assert set(white) == {255}
+    black = pvr.decode(pvrtc_image(0xffffffff, 0x0000fffe, 4), 8, 8, 4, 0)
+    assert set(black) == {0}
+    # modulation 2: 3/8 A + 5/8 B
+    mixed = pvr.decode(pvrtc_image(0xaaaaaaaa, 0x0000fffe, 4), 8, 8, 4, pvr.PVRTC_DECODE_BICUBIC)
+    assert set(mixed) == {95}
+
+
+def test_pvrtc_uniform_2bpp_and_bad_size():
+    white = pvr.decode(pvrtc_image(0, 0x0000fffe, 4), 16, 8, 2, pvr.PVRTC_DECODE_LINEARORDER)
+    assert len(white) == 16 * 8 * 4 and set(white) == {255}
+    assert pvr.decode(pvrtc_image(0, 0, 3), 16, 8, 2, 0) is None
+
+
+def test_pvrtc_punch_through():
+    # 4bpp with the mode bit: modulation 2 is punch-through (alpha 0) in PVRTC 1 only
+    data = pvrtc_image(0xaaaaaaaa, 0x0000ffff, 4)
+    assert set(pvr.decode(data, 8, 8, 4, 0)[3::4]) == {0}
+    assert set(pvr.decode(data, 8, 8, 4, pvr.PVRTC_DECODE_PVRTC2)[3::4]) != {0}
+
+
+def test_pvrtc_wrapper_errors():
+    data = pvrtc_image(0, 0x0000fffe, 4)
+    out = rapi.imageDecodePVRTC(data, 8, 8, -4)
+    assert type(out) is bytearray and set(out) == {255}
+    with pytest.raises(RuntimeError, match="Could not retrieve pixel data from Python object."):
+        rapi.imageDecodePVRTC("abc", 8, 8, 4)
+    for w, h, bpp in ((0, 8, 4), (8, -1, 4), (16, 16, 4)):
+        with pytest.raises(RuntimeError, match="Invalid image dimensions."):
+            rapi.imageDecodePVRTC(data, w, h, bpp)
+    # dimensions pass the wrapper's size check but give no whole block: the engine fails
+    with pytest.raises(RuntimeError, match="Decoding error."):
+        rapi.imageDecodePVRTC(data, 4, 4, 2)
+    with pytest.raises(TypeError):
+        rapi.imageDecodePVRTC(data, 8.0, 8, 4)
 
 
 # --- ETC (etc.rs) ---
