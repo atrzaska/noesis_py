@@ -216,7 +216,6 @@ def test_fpk():
     assert type(out) is bytearray and out == bytearray(b"abcabc")
 
 
-@pytest.mark.skip(reason="not implemented in noesis_py")
 def test_lzjag():
     # MSB-first: literal flag 1 + byte, then flag 0 and a 13-bit window index of 0 (end)
     stream = MSBBits().put(1, 1).put(ord("h"), 8).put(1, 1).put(ord("i"), 8).put(0, 1).put(0, 13).bytes()
@@ -272,7 +271,6 @@ def rnc_file(method, unpacked, packed):
                                                    crc16_arc(packed)) + bytes([0, 1]) + packed)
 
 
-@pytest.mark.skip(reason="not implemented in noesis_py")
 def test_rnc_method2():
     # MSB-first bit bytes interleaved with raw bytes (a bit byte is fetched when its first bit
     # is needed): flags 0 0, bit 0 + a raw byte per literal, then the end-of-chunk code
@@ -290,7 +288,6 @@ def test_rnc_method2():
         rapi.decompRNC(b"XYZ" + data[3:], 5)
 
 
-@pytest.mark.skip(reason="not implemented in noesis_py")
 @pytest.mark.parametrize("data", [b"abracadabra", TEXT, bytes(range(256)), b"ab" * 100])
 def test_huffman_canonical_round_trip(data):
     enc = rapi.compressHuffmanCanonical(data)
@@ -301,7 +298,6 @@ def test_huffman_canonical_round_trip(data):
         assert len(enc) < len(data)
 
 
-@pytest.mark.skip(reason="not implemented in noesis_py")
 def test_huffman_canonical_stream_layout():
     # longest length - 1, then per length a symbol count and the symbols; codes MSB first
     # packed LSB-first: 'a' = 0, 'b' = 1 (both length 1)
@@ -309,7 +305,6 @@ def test_huffman_canonical_stream_layout():
     assert rapi.decompHuffmanCanonical(enc, 4) == bytearray(b"abba")
 
 
-@pytest.mark.skip(reason="not implemented in noesis_py")
 def test_sega_channel_sa_round_trip():
     data = (b"\x12\x34" * 50 + bytes(range(64)) + b"\xab\xcd" * 30)
     enc = rapi.compressSegaChanSA(data)
@@ -320,7 +315,6 @@ def test_sega_channel_sa_round_trip():
     assert type(out) is bytearray and out == bytearray(data)
 
 
-@pytest.mark.skip(reason="not implemented in noesis_py")
 def test_sega_channel_sa_literals():
     # BE16 flag word (MSB first; 0 = literal word), then the words
     data = struct.pack(">HHH", 0x0000, 0x1234, 0x5678)

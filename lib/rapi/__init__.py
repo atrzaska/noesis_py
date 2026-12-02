@@ -7,6 +7,8 @@ import noesis
 import inc_noesis
 import rapi.pvr
 import rapi.image
+from rapi.etc import imageDecodeETC, imageDecodePICA200ETC1
+from rapi.astc import imageDecodeASTC
 from rapi.imageops import (imageDecodeRaw, imageDecodeDXT, imageDecodeRawPal, imageApplyPalette,
     imageMedianCut, imageGetPalette,
     imageEncodeRaw, imageFlipRGBA32, imageResample, imageResampleBox, imageResampleNearest,
@@ -21,7 +23,9 @@ from rapi.imageops import (imageDecodeRaw, imageDecodeDXT, imageDecodeRawPal, im
     imageNormalMapFromHeightMap, imagePrefilterRoughness)
 from rapi.decomp import (decompInflate, getInflatedSize, compressDeflate, decompLZMA, decompLZ4,
     decompLZO, decompPRS, getPRSSize, decompLZNT1, getLZNT1Size, decompLZS01, decompLZO2,
-    decompPuff, decompBlast, decompFPK, decompLZHMelt, getLZHMeltSize, decompXMemLZX)
+    decompPuff, decompBlast, decompFPK, decompLZHMelt, getLZHMeltSize, decompXMemLZX,
+    decompLZJag, getLZJagSize, decompRNC, decompHuffmanCanonical, compressHuffmanCanonical,
+    decompSegaChanSA, getSegaChanSASize, compressSegaChanSA)
 from rapi.packed import (decodeNormals32, decodeTangents32, decodePSPVert,
     decompressEdgeIndices, unpackPS2VIF)
 from rapi.Context import Context
@@ -148,6 +152,11 @@ def dataToFloatList(data, count, type, bigEndian, scaleBias=0):
     if type in (noesis.RPGEODATA_UBYTE, noesis.RPGEODATA_USHORT, noesis.RPGEODATA_UINT):
         out = out * np.float32(2.0) - np.float32(1.0)
     return out.astype(np.float64).tolist()
+
+imageEncodeETC = notImplemented("rapi.imageEncodeETC",
+    "Noesis embeds the full etcpack encoder (noesis_misc.dll); not ported")
+imageEncodeASTC = notImplemented("rapi.imageEncodeASTC",
+    "Noesis embeds the full ARM astcenc 1.x encoder (noesis_misc.dll); not ported")
 
 def imageDecodePVRTC(data, width, height, bitsPerPixel, decodeFlags = 0):
     # TODO: not a real decode yet: returns a 1/8-size image of the blocks' colour A (see TODO)

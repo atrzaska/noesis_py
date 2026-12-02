@@ -463,7 +463,6 @@ def test_decode_pvrtc_solid():
     assert len(out2) == 32 * 16 * 4 and set(out2) == {255}
 
 
-@pytest.mark.skip(reason="PVRTC/ETC/PICA200/ASTC decoders are not ported to noesis_py")
 def test_decode_etc1_solid():
     # differential mode, base colour (31,0,0)<<3|>>2 = 255, table 0, all pixel indices 0
     blk = bytes([0xF8, 0x00, 0x00, 0x02, 0, 0, 0, 0])
@@ -474,7 +473,6 @@ def test_decode_etc1_solid():
     assert all(px(out, i) == px(out, 0) for i in range(16))
 
 
-@pytest.mark.skip(reason="PVRTC/ETC/PICA200/ASTC decoders are not ported to noesis_py")
 def test_decode_pica200_etc1_matches_tiled_etc1():
     # one 8x8 PICA200 tile holds 4 ETC1 blocks, each byte-reversed
     blocks = [bytes([0xF8, 0, 0, 0x02, 0, 0, 0, 0]), bytes([0, 0xF8, 0, 0x02, 0, 0, 0, 0]),
@@ -493,7 +491,6 @@ def test_decode_pica200_etc1_matches_tiled_etc1():
     assert out[3] == 255
 
 
-@pytest.mark.skip(reason="PVRTC/ETC/PICA200/ASTC decoders are not ported to noesis_py")
 def test_decode_astc_void_extent():
     # void-extent block: 0xDFC header, then RGBA as UNORM16
     blk = bytes([0xFC, 0xFD, 0xFF, 0xFF, 0xFF, 0xFF, 0xFF, 0xFF]) + struct.pack("<4H", 0xFFFF, 0, 0x8000, 0xFFFF)
@@ -501,6 +498,15 @@ def test_decode_astc_void_extent():
     assert type(out) is bytearray and len(out) == 64
     assert px(out, 0) == (255, 0, 128, 255)
     assert all(px(out, i) == px(out, 0) for i in range(16))
+
+
+@pytest.mark.parametrize("name", ["imageEncodeETC", "imageEncodeASTC"])
+def test_unimplemented_etc_astc_encoders_raise(name):
+    # openoesis' stub message (modules.makeStub) with the reason from its unimplemented.json
+    with pytest.raises(RuntimeError, match="not implemented in openoesis .*noesis_misc.dll"):
+        getattr(rapi, name)()
+    with pytest.raises(RuntimeError, match="^rapi.%s is not implemented in noesis_py" % name):
+        getattr(rapi, name)(b"x", 4, 4, "RGB")
 
 
 @pytest.mark.parametrize("name", ["imageEncodeETC", "imageEncodeASTC", "imageJaguarDecodeBPEG",
