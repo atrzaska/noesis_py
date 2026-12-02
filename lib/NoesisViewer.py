@@ -11,7 +11,7 @@ import NoesisShadows
 import NoesisSwitches as switches
 from NoesisPreviewOptions import PreviewFile  # noqa: F401 (the viewer's file type)
 
-# pygame (fonts, image files) is imported later, after the log overlay started taking the output
+# the image and font modules are imported later, after the log overlay started taking the output
 os.environ.setdefault("PYGAME_HIDE_SUPPORT_PROMPT", "1")
 
 SCALE = int(os.getenv('SCALE', '1'))
@@ -52,11 +52,17 @@ class ViewState:
 
 
 def saveImage(path, rgba, size):
-    """RGBA pixels (top row first) as an image file (PNG/BMP/TGA/JPEG by extension), opaque."""
-    import pygame
+    """RGBA pixels (top row first) as an image file, opaque: by the built-in writer of the
+    extension (PNG, TGA, BMP, DDS); other extensions are written as PNG with ".png" added."""
+    from util import textures
     w, h = size
-    rgb = np.frombuffer(rgba, np.uint8).reshape(h, w, 4)[:, :, :3].tobytes()
-    pygame.image.save(pygame.image.frombytes(rgb, (w, h), "RGB"), path)
+    pixels = np.frombuffer(rgba, np.uint8).reshape(h, w, 4).copy()
+    pixels[:, :, 3] = 255
+    encode = textures.BUILTIN_WRITE.get(os.path.splitext(path)[1].lower())
+    if encode is None:
+        path, encode = path + ".png", textures.encodePNG
+    with open(path, "wb") as f:
+        f.write(encode(pixels.tobytes(), w, h))
     print("Saved " + path)
 
 
