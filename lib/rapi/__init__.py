@@ -45,7 +45,7 @@ from rapi.host import (getInputName, getOutputName, getLastCheckedName, checkFil
     getInternalViewData, setInternalViewData)
 from rapi.bones import (multiplyBones, createBoneMap, getFlatWeights)
 from rapi.anim import (mergeKeyFramedFloats, createProceduralAnim)
-from util import logNotImplementedMethod
+from util import logNotImplementedMethod, notImplemented
 
 # state
 
@@ -62,6 +62,19 @@ this.extensionMethods = {}  # callExtensionMethod: name -> callable
 this.gdata = None  # toolLoadGData/toolSetGData models
 this.gdataSelected = 0
 this.previewOptions = {}
+
+# left out on purpose, as in openoesis (spec/unimplemented.json)
+_ADDRLIB_R600 = "needs AMD's AddrLib (R600), which Noesis embeds; not ported"
+_ADDRLIB_GFX10 = "needs AMD's AddrLib (Gfx10 swizzle equations and pattern tables); not ported"
+_JAGUAR_BPEG = "Noesis runs the original Jaguar decoder in an embedded Jaguar emulator; not ported"
+imageTileAMDR600 = notImplemented("rapi.imageTileAMDR600", _ADDRLIB_R600)
+imageUntileAMDR600 = notImplemented("rapi.imageUntileAMDR600", _ADDRLIB_R600)
+imageTileAMDRDNA = notImplemented("rapi.imageTileAMDRDNA", _ADDRLIB_GFX10)
+imageUntileAMDRDNA = notImplemented("rapi.imageUntileAMDRDNA", _ADDRLIB_GFX10)
+imageCalculateAMDRDNAMipInfo = notImplemented("rapi.imageCalculateAMDRDNAMipInfo",
+    "needs AMD's AddrLib (Gfx10 surface computation); not ported")
+imageJaguarDecodeBPEG = notImplemented("rapi.imageJaguarDecodeBPEG", _JAGUAR_BPEG)
+imageJaguarGetBPEGSize = notImplemented("rapi.imageJaguarGetBPEGSize", _JAGUAR_BPEG)
 
 def createTriStrip(triangles, stripEnder=-1):
     """A triangle strip for a list/tuple of triangle list indices (each 0..0xFFFF), as a tuple
