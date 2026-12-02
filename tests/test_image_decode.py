@@ -503,7 +503,7 @@ def test_decode_astc_void_extent():
 @pytest.mark.parametrize("name", ["imageEncodeETC", "imageEncodeASTC"])
 def test_unimplemented_etc_astc_encoders_raise(name):
     # openoesis' stub message (modules.makeStub) with the reason from its unimplemented.json
-    with pytest.raises(RuntimeError, match="not implemented in openoesis .*noesis_misc.dll"):
+    with pytest.raises(RuntimeError, match="not implemented in noesis_py .*noesis_misc.dll"):
         getattr(rapi, name)()
     with pytest.raises(RuntimeError, match="^rapi.%s is not implemented in noesis_py" % name):
         getattr(rapi, name)(b"x", 4, 4, "RGB")
