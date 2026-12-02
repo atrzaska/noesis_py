@@ -175,6 +175,9 @@ class NoesisApplication:
         viewer = viewerOptions(options)
         noesis.this.invokedOptions.clear()
         noesis.this.invokedOptions.update(options)
+        # -logfile: the output goes to the file too (openoesis.sessionopts)
+        from openoesis import sessionopts
+        sessionopts.start()
 
         if output is not None:
             return self.convert(files, output)
