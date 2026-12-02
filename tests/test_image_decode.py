@@ -375,7 +375,6 @@ def _gradient(w, h):
     (noesis.FOURCC_ATI1, noesis.FOURCC_ATI1, 8, 1),
     (noesis.NOE_ENCODEDXT_BC5, noesis.FOURCC_ATI2, 16, 2), (noesis.FOURCC_ATI2, noesis.FOURCC_ATI2, 16, 2),
 ])
-@pytest.mark.skip(reason="imageEncodeDXT/imageDXTRemoveFlatFractionBlocks are not implemented in noesis_py")
 def test_encode_dxt_round_trip(enc_fmt, dec_fmt, size, channels):
     img = _gradient(8, 8)
     enc = rapi.imageEncodeDXT(img, 4, 8, 8, enc_fmt)
@@ -386,7 +385,6 @@ def test_encode_dxt_round_trip(enc_fmt, dec_fmt, size, channels):
     assert worst <= 20
 
 
-@pytest.mark.skip(reason="imageEncodeDXT/imageDXTRemoveFlatFractionBlocks are not implemented in noesis_py")
 def test_encode_dxt_pads_to_blocks_and_takes_a_pixel_stride():
     # 5x5 RGB24 source: padded to 8x8 -> 4 blocks
     img = bytes([255, 0, 0]) * 25
@@ -396,14 +394,12 @@ def test_encode_dxt_pads_to_blocks_and_takes_a_pixel_stride():
     assert set(px(dec, i) for i in range(25)) == {(255, 0, 0, 255)}
 
 
-@pytest.mark.skip(reason="imageEncodeDXT/imageDXTRemoveFlatFractionBlocks are not implemented in noesis_py")
 def test_encode_dxt_solid_colour_is_exact():
     img = bytes([255, 0, 0, 255]) * 16
     dec = rapi.imageDecodeDXT(rapi.imageEncodeDXT(img, 4, 4, 4, noesis.NOE_ENCODEDXT_BC1), 4, 4, noesis.FOURCC_DXT1)
     assert dec == bytearray(img)
 
 
-@pytest.mark.skip(reason="imageEncodeDXT/imageDXTRemoveFlatFractionBlocks are not implemented in noesis_py")
 def test_encode_dxt_errors():
     with pytest.raises(RuntimeError, match="Bad params."):
         rapi.imageEncodeDXT(bytes(64), 4, 0, 4, noesis.FOURCC_DXT1)
@@ -414,7 +410,6 @@ def test_encode_dxt_errors():
             rapi.imageEncodeDXT(bytes(64), 4, 4, 4, fmt)
 
 
-@pytest.mark.skip(reason="imageEncodeDXT/imageDXTRemoveFlatFractionBlocks are not implemented in noesis_py")
 def test_dxt_remove_flat_fraction_blocks():
     # a 3-colour block whose texels all use the midpoint becomes a direct-colour block
     blk = bc1(0x0000, 0xFFFF, [2] * 16)

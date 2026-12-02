@@ -1,7 +1,9 @@
-"""rapi.mergeKeyFramedFloats (ported from openoesis, after NoesisPython.dll)."""
+"""rapi.mergeKeyFramedFloats and rapi.createProceduralAnim (ported from openoesis' api/rapi_impl.py,
+after NoesisPython.dll and noesis.dll)."""
 import sys
 
-from rapi.bones import _f32, _isList, _log, _parseFloat
+from rapi.bones import (_f32, _isList, _log, _parseFloat, _parseInt, _stricmp, _cName, _toMat43,
+    _parseBones, _bonesToPython)
 
 
 def _noesis():
@@ -156,3 +158,110 @@ def _crtQSort(items, compare):
             return a
         lo, hi = stack.pop()
 
+
+def _parseProceduralAnims(procAnims, bones):
+    """NoesisPython 18000d810: [bone position, angleAmount, axis, timeScale] per list entry;
+    entries it cannot read stay zero, unknown bone names map to bone 0."""
+    import inc_noesis
+
+    if not _isList(procAnims):
+        _log("WARNING: Bad panims list object\n")
+        return None
+    if not procAnims:
+        _log("WARNING: Empty panims list object\n")
+        return None
+    records = []
+    for p in procAnims:
+        record = [0, 0.0, 0, 0.0]
+        records.append(record)
+        if p is None:
+            _log("WARNING: Bad entry in panim list\n")
+            continue
+        if not isinstance(p, inc_noesis.NoeProceduralAnim):
+            _log("WARNING: Found type in panim list that is not NoeProceduralAnim\n")
+        name = getattr(p, "boneName", None)
+        if not isinstance(name, str):
+            _log("WARNING: Found panim with no bone name\n")
+            continue
+        record[0] = next((i for i, b in enumerate(bones) if _stricmp(b.name, name)), 0)
+        for slot, attr, parse in ((1, "angleAmount", _parseFloat), (2, "axis", _parseInt), (3, "timeScale", _parseFloat)):
+            value = parse(getattr(p, attr, None))
+            if value is not None:
+                record[slot] = value
+    return records
+
+
+def _animName():
+    """The engine names generated animations after the current file, extension replaced
+    by ".rda" (no dot after the first character: just ".rda")."""
+    state = sys.modules["rapi"].this
+    name = state.lastCheckedName or state.inputName or ""
+    dot = len(name)
+    while dot > 0 and (dot >= len(name) or name[dot] != "."):
+        dot -= 1
+    return name[:dot] + ".rda"
+
+
+def _fixDuplicateBoneNames(bones):
+    """noesis.dll 180115870 (without the user's bone rename table): if two bones share a
+    name (case-insensitively) every bone is renamed "boneNNNN_name"."""
+    seen = set()
+    for b in bones:
+        key = b.name.encode("utf-8", "surrogatepass").lower()
+        if key in seen:
+            break
+        seen.add(key)
+    else:
+        return
+    _log("WARNING: Duplicate bone names, overriding.\n")
+    for i, b in enumerate(bones):
+        b.name = _cName("bone%04i_%s" % (i, b.name), 0x80)
+    for b in bones:
+        b.parentName = b.parent.name if b.parent is not None else ""
+
+
+def createProceduralAnim(bones, procAnims, numFrames):
+    """(NoeAnim,) baking procedural sways into `numFrames` frames (rpgCreateProceduralAnim,
+    noesis.dll 180061d30). Every frame starts from the bones' parent-relative bind
+    matrices (Math_MatrixMultiply(inverse(parent), bone)); each NoeProceduralAnim, in list
+    order, then rotates its bone's matrix by sin(frame * timeScale) * angleAmount degrees
+    about its axis (Math_RotateMatrix, untransposed). 30 fps, named after the input file."""
+    import math
+
+    import inc_noesis
+
+    if numFrames < 1:
+        _noesis().doException("Invalid frame count.")
+    if not _isList(bones) or not _isList(procAnims):
+        _noesis().doException("Did not pass list for bones and/or panims.")
+    native = _parseBones(bones)
+    if native is None:
+        _noesis().doException("There was an error decoding the bones list.")
+    records = _parseProceduralAnims(procAnims, native)
+    if records is None:
+        _noesis().doException("There was an error decoding the procedural anims list.")
+    local = []
+    for b in native:
+        if b.parent is None:
+            local.append(_toMat43(b.mat))
+        else:
+            # Math_MatrixMultiply(inverse(parent), bone)
+            local.append(_toMat43(b.mat) * _toMat43(b.parent.mat).inverse())
+    frameMats = []
+    for frame in range(numFrames):
+        mats = list(local)
+        for index, amount, axis, timeScale in records:
+            if not 0 <= index < len(native):
+                continue
+            vector = [0.0, 0.0, 0.0]
+            if 0 <= axis < 3:
+                vector[axis] = 1.0
+            angle = _f32(_f32(math.sin(_f32(_f32(frame) * timeScale))) * amount)
+            mats[index] = mats[index].rotate(angle, inc_noesis.NoeVec3(vector), 1)
+        frameMats += mats
+    _fixDuplicateBoneNames(native)
+    for b in native:
+        if b.parent is not None:
+            b.parentName = b.parent.name
+    anim = inc_noesis.NoeAnim(_animName(), _bonesToPython(native), numFrames, tuple(frameMats), 30.0, 0)
+    return (anim,)

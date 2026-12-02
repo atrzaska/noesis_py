@@ -42,13 +42,18 @@ test                            # bin/test: pytest tests/ (args go to pytest)
   (overlay text) and image files; the window is rendercanvas' glfw backend, rendering wgpu.
 - No Pillow: image decoding and pixel operations (`rapi/image.py` codecs, `rapi/imageops.py`
   wrappers: BC1-5/DT1N, raw and palette format strings, resampling, blits, ...), `rapi/palette.py`
-  (median cut: imageMedianCut, imageGetPalette, -imgmcut) and `rapi/pvr.py`
-  use numpy, ported from openoesis' image.rs in 32-bit float with the engine's operation order
-  (results match Noesis byte for byte). `rapi/decomp.py`: inflate/deflate (zlib with the
-  engine's window-bits rules), LZMA, LZ4, LZO1X, LZO2, PRS, LZNT1, LZS01, puff/blast, FPK;
+  (median cut: imageMedianCut, imageGetPalette, -imgmcut), `rapi/dxtencode.py` (imageEncodeDXT
+  BC1-5: the engine's stb_dxt, all blocks at once; imageDXTRemoveFlatFractionBlocks),
+  `rapi/tiling.py` (Xbox 360 untiling, Morton order, PSP and PS2 (un)twiddling through a
+  simulated GS memory, as index arrays), `rapi/filters.py` (imageGaussianBlur,
+  imageNormalMapFromHeightMap) and `rapi/pvr.py`
+  use numpy, ported from openoesis' image.rs / image_codecs in 32-bit float with the engine's
+  operation order (results match openoesis byte for byte; `tests/test_image_openoesis_match.py`
+  pins openoesis' output). `rapi/decomp.py`: inflate/deflate (zlib with the engine's
+  window-bits rules), LZMA, LZ4, LZO1X, LZO2, PRS, LZNT1, LZS01, puff/blast, FPK;
   `rapi/lzh.py` LZH melt, `rapi/lzx.py` XMemLZX (pure-Python byte loops, ~1-10 MB/s);
   `rapi/packed.py`: decodeNormals32/Tangents32, decodePSPVert, Edge indices, PS2 VIF. Not
-  ported yet: BC6H/BC7, PVRTC/ETC/ASTC, DXT encoding, RNC/LZJag/Huffman/SegaChanSA.
+  ported yet: BC6H/BC7 (decoding and encoding), PVRTC/ETC/ASTC, RNC/LZJag/Huffman/SegaChanSA.
 - Tests: `test` (bin/test) runs pytest on `tests/` (pytest comes from requirements.txt via
   `setup`). The API tests are ported from openoesis (`~/Documents/noesis_rs/tests`) and only use
   `noesis`/`rapi`/`inc_noesis`; `tests/test_noetests.py` holds values captured from real Noesis —

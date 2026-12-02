@@ -14,7 +14,11 @@ from rapi.imageops import (imageDecodeRaw, imageDecodeDXT, imageDecodeRawPal, im
     imageSwapChannelRGBA32, imageCopyChannelRGBA32, imageShiftUpTo8, imageToLinear, imageToGamma,
     imageNormalSwizzle, imageExpandU8Normals, imagePackU8Normals, imageGetDDSFromDXT,
     imageGetTGAFromRGBA32, imageWritePNGBuffer,
-    imageInterpolatedSample, imageKernelProcess, imageGetTexRGBAFloat)
+    imageInterpolatedSample, imageKernelProcess, imageGetTexRGBAFloat,
+    imageEncodeDXT, imageDXTRemoveFlatFractionBlocks, imageUntile360DXT, imageUntile360Raw,
+    imageFromMortonOrder, imageToMortonOrder, imageUntwiddlePSP, imageTwiddlePSP,
+    imageUntwiddlePS2, imageTwiddlePS2, imagePS2WriteAndReadback32, imageGaussianBlur,
+    imageNormalMapFromHeightMap)
 from rapi.decomp import (decompInflate, getInflatedSize, compressDeflate, decompLZMA, decompLZ4,
     decompLZO, decompPRS, getPRSSize, decompLZNT1, getLZNT1Size, decompLZS01, decompLZO2,
     decompPuff, decompBlast, decompFPK, decompLZHMelt, getLZHMeltSize, decompXMemLZX)
@@ -40,7 +44,7 @@ from rapi.host import (getInputName, getOutputName, getLastCheckedName, checkFil
     toolExportGData, parseInstanceOptions, processCommands, simulateDragAndDrop, forcePreviewAnimUI,
     getInternalViewData, setInternalViewData)
 from rapi.bones import (multiplyBones, createBoneMap, getFlatWeights)
-from rapi.anim import (mergeKeyFramedFloats)
+from rapi.anim import (mergeKeyFramedFloats, createProceduralAnim)
 from util import logNotImplementedMethod
 
 # state
@@ -58,9 +62,6 @@ this.extensionMethods = {}  # callExtensionMethod: name -> callable
 this.gdata = None  # toolLoadGData/toolSetGData models
 this.gdataSelected = 0
 this.previewOptions = {}
-
-def createProceduralAnim(bones, animations, numFrames):
-    logNotImplementedMethod('createProceduralAnim', locals())
 
 def createTriStrip(triangles, stripEnder=-1):
     """A triangle strip for a list/tuple of triangle list indices (each 0..0xFFFF), as a tuple
@@ -119,39 +120,6 @@ def dataToFloatList(data, count, type, bigEndian, scaleBias=0):
 def imageDecodePVRTC(data, width, height, bitsPerPixel, decodeFlags = 0):
     # TODO: not a real decode yet: returns a 1/8-size image of the blocks' colour A (see TODO)
     return pvr.decode(data, width, height, bitsPerPixel)
-
-def imageDXTRemoveFlatFractionBlocks(*args):
-    logNotImplementedMethod('imageDXTRemoveFlatFractionBlocks', locals())
-
-def imageEncodeDXT(data, sourcePixelStrideInBytes, width, height, encodeFormat):
-    logNotImplementedMethod('imageEncodeDXT', locals())
-
-def imageFromMortonOrder(data, width, height, dxtBlockBytes):
-    logNotImplementedMethod('imageFromMortonOrder', locals())
-
-def imageGaussianBlur(data, width, height, unk_2_0):
-    logNotImplementedMethod('imageGaussianBlur', locals())
-
-def imageNormalMapFromHeightMap(data, width, height, unk_2_0, unk_1_0):
-    logNotImplementedMethod('imageNormalMapFromHeightMap', locals())
-
-def imageToMortonOrder(sourceImageArray, width, height, bytesPerPixel = None, length = None, additionalFlags = None):
-    logNotImplementedMethod('imageToMortonOrder', locals())
-
-def imageTwiddlePS2(*args):
-    logNotImplementedMethod('imageTwiddlePS2', locals())
-
-def imageUntile360DXT(data, width, height, unk):
-    logNotImplementedMethod('imageUntile360DXT', locals())
-
-def imageUntile360Raw(data, width, height, unk_4):
-    logNotImplementedMethod('imageUntile360Raw', locals())
-
-def imageUntwiddlePS2(*args):
-    logNotImplementedMethod('imageUntwiddlePS2', locals())
-
-def imageUntwiddlePSP(*args):
-    logNotImplementedMethod('imageUntwiddlePSP', locals())
 
 # --- rpgeo contexts (rapi/Context.py; construction rapi/rpgbuild.py, passes rapi/rpgeo.py) ---
 

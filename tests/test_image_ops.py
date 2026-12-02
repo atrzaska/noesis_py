@@ -231,7 +231,6 @@ def test_expand_and_pack_u8_normals():
         rapi.imagePackU8Normals(floats, 2, 1, 5)
 
 
-@pytest.mark.skip(reason="not implemented in noesis_py")
 def test_normal_map_from_height_map():
     flat = bytes([100, 100, 100, 255]) * 16
     out = rapi.imageNormalMapFromHeightMap(flat, 4, 4, 1.0, 1.0)
@@ -257,7 +256,6 @@ def test_interpolated_sample():
         rapi.imageInterpolatedSample(bytes(4), 2, 1, 0.0, 0.0)
 
 
-@pytest.mark.skip(reason="not implemented in noesis_py")
 def test_gaussian_blur():
     solid = bytes([50, 60, 70, 255]) * 25
     out = rapi.imageGaussianBlur(solid, 5, 5, 1.0)

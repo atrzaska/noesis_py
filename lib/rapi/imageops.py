@@ -8,7 +8,7 @@ import zlib
 import numpy as np
 
 from noesis import pyarg
-from rapi import image, palette
+from rapi import image, palette, tiling, dxtencode, filters
 
 F32 = np.float32
 
@@ -171,6 +171,164 @@ def imageFlipRGBA32(data, width, height, horizontal, vertical):
     out = image.flipRGBA32(src, width, height, pyarg.cint(horizontal) != 0, pyarg.cint(vertical) != 0)
     if out is None:
         _fail("Bad params.")
+    return out
+
+
+# --- DXT encoding (rapi/dxtencode.py) ---
+
+def imageEncodeDXT(data, sourcePixelStrideInBytes, width, height, encodeFormat):
+    """Noesis_EncodeDXT: BC1-BC5 blocks (NOE_ENCODEDXT_* or the DXT1/3/5, ATI1/2 FOURCCs) of
+    an image with `sourcePixelStrideInBytes` bytes per pixel. BC6H/BC7 are not implemented."""
+    stride, width, height = (pyarg.cint(v) for v in (sourcePixelStrideInBytes, width, height))
+    fmt = pyarg.cint(encodeFormat)
+    if width < 1 or height < 1:
+        _fail("Bad params.")
+    src = _buffer(data)
+    if stride * width * height > len(src):
+        _fail("Source buffer is not large enough for the supplied parameters.")
+    out = dxtencode.encodeDXT(src, width, height, stride, fmt)
+    if out is None:
+        _fail("DXT encoding error.")
+    return out
+
+
+def imageDXTRemoveFlatFractionBlocks(data, fmt):
+    """Colour blocks using only the interpolated colours rewritten to use them as endpoints;
+    fmt is NOESISTEX_DXT1/3/5."""
+    fmt = pyarg.cint(fmt)
+    src = _get(data)
+    if src is None or not len(src):
+        _fail("Bad params.")
+    if not 3 <= fmt <= 5:
+        _fail("Bad texture format.")
+    return _out(dxtencode.removeFlatFractionBlocks(src, fmt))
+
+
+# --- tiling and swizzling (rapi/tiling.py) ---
+
+def imageUntile360DXT(data, width, height, blockSize):
+    width, height, blockSize = pyarg.cint(width), pyarg.cint(height), pyarg.cint(blockSize)
+    if width < 1 or height < 1 or blockSize < 8:
+        _fail("Bad params.")
+    aw, ah = (width + 3) & ~3, (height + 3) & ~3
+    size = aw * ah // 2 if blockSize == 8 else aw * ah
+    src = _buffer(data)
+    if len(src) < size:
+        _fail("Bad array size.")
+    rowPitch = width * (2 if blockSize == 8 else 4)
+    return _out(tiling.untile360(src, width // 4, height // 4, blockSize, rowPitch, size))
+
+
+def imageUntile360Raw(data, width, height, bpp):
+    width, height, bpp = pyarg.cint(width), pyarg.cint(height), pyarg.cint(bpp)
+    if width < 1 or height < 1 or bpp < 1:
+        _fail("Bad params.")
+    src = _buffer(data)
+    size = width * height * bpp
+    if len(src) < size:
+        _fail("Bad array size.")
+    return _out(tiling.untile360(src, width, height, bpp, width * bpp, size))
+
+
+def _morton(data, width, height, bpp, flags, fromMorton):
+    width, height, bpp = pyarg.cint(width), pyarg.cint(height), pyarg.cint(bpp)
+    flags = pyarg.cint(flags) & 0xFFFFFFFF
+    if width < 1 or height < 1:
+        _fail("Bad params.")
+    src = _get(data)
+    if src is None or not len(src):
+        _fail("Bad data.")
+    pixels = width * height
+    if bpp < 1:
+        bpp = len(src) // pixels
+        if bpp < 1:
+            _fail("Bytes per pixel is less than 1 based on array size.")
+    else:
+        need = pixels * bpp
+        if len(src) < need:
+            _fail("Array not large enough for specified image. (%d > %d)" % (need, len(src)))
+    if fromMorton:
+        flags |= tiling.MORTONFLAG_FROM_MORTON
+    return _out(tiling.mortonOrder(src, width, height, bpp, flags))
+
+
+def imageFromMortonOrder(data, width, height, bpp=0, flags=0):
+    """Linear image data from Morton order (Image_MortonOrderEx); bpp 0 derives the bytes
+    per pixel from the size, flag 2 interleaves y first."""
+    return _morton(data, width, height, bpp, flags, True)
+
+
+def imageToMortonOrder(data, width, height, bpp=0, flags=0):
+    """Morton ordered image data from linear (Image_MortonOrderEx)."""
+    return _morton(data, width, height, bpp, flags, False)
+
+
+def _console(data, width, height, bpp):
+    width, height, bpp = pyarg.cint(width), pyarg.cint(height), pyarg.cint(bpp)
+    if width < 1 or height < 1 or bpp == 0:
+        _fail("Bad params.")
+    src = _get(data)
+    if src is None or not len(src):
+        _fail("Bad data.")
+    return src, width, height, bpp
+
+
+def imageUntwiddlePSP(data, width, height, bpp):
+    """PSP texture data (16-byte x 8-row blocks) to linear; data too small for the image
+    comes back unchanged."""
+    src, width, height, bpp = _console(data, width, height, bpp)
+    return _out(tiling.swizzlePSP(src, width, height, bpp, False))
+
+
+def imageTwiddlePSP(data, width, height, bpp):
+    src, width, height, bpp = _console(data, width, height, bpp)
+    return _out(tiling.swizzlePSP(src, width, height, bpp, True))
+
+
+def imageUntwiddlePS2(data, width, height, bpp):
+    """PS2 GS swizzled texture data to linear: bpp 4, 8, 16, 32, or -8 / -16 (PSMT8 through GS
+    memory, PSMCT16S); other depths come back unchanged (the engine only warns)."""
+    src, width, height, bpp = _console(data, width, height, bpp)
+    return _out(tiling.swizzlePS2(src, width, height, bpp, False))
+
+
+def imageTwiddlePS2(data, width, height, bpp):
+    src, width, height, bpp = _console(data, width, height, bpp)
+    return _out(tiling.swizzlePS2(src, width, height, bpp, True))
+
+
+def imagePS2WriteAndReadback32(data, writeWidth, writeHeight, width, height, bpp):
+    """Data written into GS memory as a PSMCT32 rectangle, read back as a width x height
+    image of bpp bits (Noesis_WriteAndReadbackPS2Explicit32)."""
+    writeWidth, writeHeight = pyarg.cint(writeWidth), pyarg.cint(writeHeight)
+    src, width, height, bpp = _console(data, width, height, bpp)
+    return _out(tiling.ps2WriteAndReadback32(src, writeWidth, writeHeight, width, height, bpp))
+
+
+# --- filters (rapi/filters.py) ---
+
+def imageGaussianBlur(data, width, height, sigma):
+    """Separable Gaussian blur of an RGBA32 image (negative sigma sharpens)."""
+    width, height = pyarg.cint(width), pyarg.cint(height)
+    sigma = pyarg.f32(pyarg.double(sigma))
+    src = _get(data)
+    if src is None or width < 0 or height < 0 or len(src) < width * height * 4:
+        _fail("Unacceptable array size.")
+    return filters.gaussianBlur(src, width, height, sigma)
+
+
+def imageNormalMapFromHeightMap(data, width, height, heightScale, texelScale, flags=0):
+    """RGBA32 normal map of an RGBA32 height map (the average of RGB); heightScale < 0
+    inverts, flags & 0xf is the number of sample rings."""
+    width, height, flags = pyarg.cint(width), pyarg.cint(height), pyarg.cint(flags)
+    heightScale = pyarg.f32(pyarg.double(heightScale))
+    texelScale = pyarg.f32(pyarg.double(texelScale))
+    src = _get(data)
+    if src is None or len(src) < width * height * 4:
+        _fail("Unacceptable array size.")
+    out = filters.normalMapFromHeightMap(src, width, height, heightScale, texelScale, flags & 0xFFFFFFFF)
+    if out is None:
+        _fail("Error making normal map image.")
     return out
 
 
