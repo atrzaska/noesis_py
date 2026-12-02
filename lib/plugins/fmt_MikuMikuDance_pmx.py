@@ -1,6 +1,17 @@
 # https://gist.github.com/felixjones/f8a06bd48f9da9a4539f
 # https://gist.github.com/felixjones/8ad4a1e50bbced75b46b
 # TODO: implement pmx 2.1 softBodies
+"""MikuMikuDance PMX models: reading (with a VMD motion: -pmxvmd) and writing (PMX 2.0).
+
+Morphs. Noesis has no named morphs: a NoeMesh's morphList holds NoeMorphFrames (positions,
+normals), which Noesis plays as vertex animation frames. This plugin keeps the names next to
+them in a list of its own on each mesh, `mesh.pmxMorphNames` (name of morph frame i at index i).
+- Reading, with -pmxmorphs: the vertex morphs become morph frames of every mesh (positions =
+  base + offset, normals = base normals), named in `pmxMorphNames`; group morphs that reach
+  vertex morphs are expanded into vertex morphs (the weighted sum of their offsets); bone, UV
+  and material morphs are skipped. Without -pmxmorphs morphs are not loaded (the preview would
+  play them one after the other as an animation).
+"""
 
 from inc_noesis import *
 import struct
@@ -63,6 +74,7 @@ def registerNoesisTypes():
     noesis.setHandlerTypeCheck(handle, checkType)
     noesis.setHandlerLoadModel(handle, loadModel)
     noesis.addOption(handle, "-pmxvmd", "VMD motion to load with the PMX model (without it, a prompt asks for one).", noesis.OPTFLAG_WANTARG)
+    noesis.addOption(handle, "-pmxmorphs", "Load the PMX vertex morphs (and group morphs of them) as morph frames.", 0)
     noesis.setHandlerWriteModel(handle, writeModel)
     noesis.addOption(handle, "-pmxnosphere", "PMX export: no sphere maps from environment cube maps.", 0)
     # VMD motions are only written here (the PMX/PMD loaders read them with -pmxvmd or a prompt)
@@ -102,6 +114,7 @@ class PmxLoader:
         self.animList = []
         # per bone, for VMD motions: name, parent, position, flags, layer, append, IK
         self.mmdBones = []
+        self.morphNames = []
         self.baseName = rapi.getExtensionlessName(rapi.getLocalFileName(rapi.getLastCheckedName()))
 
     def load(self):
@@ -119,6 +132,9 @@ class PmxLoader:
         mdl.setModelMaterials(NoeModelMaterials(self.texList, self.matList))
         mdl.setBones(self.boneList)
         mdl.setAnims(self.animList)
+        if self.morphNames:
+            for mesh in mdl.meshes:
+                mesh.pmxMorphNames = list(self.morphNames)
         self.mdlList.append(mdl)
 
     def loadMotion(self):
@@ -175,6 +191,48 @@ class PmxLoader:
 
     def readRgba(self):
         return self.bs.read('4f')
+
+    def morphOffsets(self, morphs, i, seen=()):
+        """The vertex offsets of morph i ({vertex: [dx, dy, dz]}): a vertex morph's own, a group
+        morph's the weighted sum of its members' (other morph types: none)."""
+        name, morphType, items = morphs[i]
+        out = {}
+        if morphType == 1:
+            for v, d in items:
+                o = out.setdefault(v, [0.0, 0.0, 0.0])
+                o[0] += d[0]; o[1] += d[1]; o[2] += d[2]
+        elif morphType == 0:
+            for m, w in items:
+                if not 0 <= m < len(morphs) or m in seen or m == i:
+                    continue
+                for v, d in self.morphOffsets(morphs, m, seen + (i,)).items():
+                    o = out.setdefault(v, [0.0, 0.0, 0.0])
+                    o[0] += d[0] * w; o[1] += d[1] * w; o[2] += d[2] * w
+        return out
+
+    def loadMorphs(self, morphs, vertices, normals, vertexCount):
+        """-pmxmorphs: the vertex morphs, and the group morphs reaching vertex morphs, as one
+        morph frame set over the whole vertex list (base + offset; base normals); their names
+        in self.morphNames."""
+        skipped = 0
+        for i, (name, morphType, items) in enumerate(morphs):
+            offsets = self.morphOffsets(morphs, i) if morphType in (0, 1) else None
+            if morphType != 1 and not offsets:
+                skipped += 1
+                continue
+            frame = bytearray(vertices)
+            for v, d in offsets.items():
+                if 0 <= v < vertexCount:
+                    x, y, z = struct.unpack_from('<3f', frame, v * 12)
+                    struct.pack_into('<3f', frame, v * 12, x + d[0], y + d[1], z + d[2])
+            rapi.rpgFeedMorphTargetPositions(bytes(frame), noesis.RPGEODATA_FLOAT, 12)
+            rapi.rpgFeedMorphTargetNormals(normals, noesis.RPGEODATA_FLOAT, 12)
+            rapi.rpgCommitMorphFrame(vertexCount)
+            self.morphNames.append(name)
+        if self.morphNames:
+            rapi.rpgCommitMorphFrameSet()
+        if skipped:
+            print("pmx: %d morphs skipped (bone, UV and material morphs, groups without vertex morphs)" % skipped)
 
     def loadModel(self):
         bs = self.bs
@@ -261,6 +319,8 @@ class PmxLoader:
         materialCount = bs.readInt()
         startOffset = 0
         endOffset = 0
+        # the triangles are committed after the morphs: the morph frames go with each commit
+        commits = []
         for i in range(materialCount):
             name = self.readText()
             englishName = self.readText()
@@ -293,14 +353,7 @@ class PmxLoader:
             self.matList.append(material)
             dataSize = self.vertexIndexSize * matFaceCount
             endOffset = startOffset + dataSize
-            currentFaces = facesData[startOffset:endOffset]
-            rapi.rpgBindPositionBufferOfs(vertices, noesis.RPGEODATA_FLOAT, 12, 0)
-            rapi.rpgBindNormalBufferOfs(normals, noesis.RPGEODATA_FLOAT, 12, 0)
-            rapi.rpgBindUV1BufferOfs(uvs, noesis.RPGEODATA_FLOAT, 8, 0)
-            rapi.rpgBindBoneIndexBufferOfs(bytes(weightIndices), noesis.RPGEODATA_INT, 16, 0, 4)
-            rapi.rpgBindBoneWeightBufferOfs(bytes(weightValues), noesis.RPGEODATA_FLOAT, 16, 0, 4)
-            rapi.rpgSetMaterial(name)
-            rapi.rpgCommitTriangles(currentFaces, INDICES_TYPES[self.vertexIndexSize], matFaceCount, noesis.RPGEO_TRIANGLE, 1)
+            commits.append((name, facesData[startOffset:endOffset], matFaceCount))
             startOffset += self.vertexIndexSize * matFaceCount
 
         # bones
@@ -376,7 +429,8 @@ class PmxLoader:
                                          hasFlag(flags, BONEFLAG_IS_UNK2), # 0x80: local append
                                          ikData))
 
-        # morphs
+        # morphs: (name, type, group members (morph index, weight) or vertex offsets)
+        morphs = []
         morphCount = bs.readInt()
         for i in range(morphCount):
             name = self.readText()
@@ -384,17 +438,21 @@ class PmxLoader:
             panel = bs.readByte()
             morphType = bs.readByte()
             offsetSize = bs.readInt()
+            items = []
+            morphs.append((name, morphType, items))
 
             if morphType == 0:
                 # group
                 for j in range(offsetSize):
                     morphIndex = self.readMorphIndex()
                     morphValue = bs.readFloat()
+                    items.append((morphIndex, morphValue))
             elif morphType == 1:
                 # vertex
                 for j in range(offsetSize):
                     vertexIndex = self.readVertexIndex()
                     positionOffset = self.readVec3()
+                    items.append((vertexIndex, positionOffset))
             elif morphType == 2:
                 # bone
                 for j in range(offsetSize):
@@ -442,6 +500,18 @@ class PmxLoader:
                     toonTextureFactor = self.readRgba()
             else:
                 noesis.doException("unknown morph type: " + str(morphType))
+
+        if noesis.optWasInvoked("-pmxmorphs"):
+            self.loadMorphs(morphs, vertices, normals, vertexCount)
+
+        rapi.rpgBindPositionBufferOfs(vertices, noesis.RPGEODATA_FLOAT, 12, 0)
+        rapi.rpgBindNormalBufferOfs(normals, noesis.RPGEODATA_FLOAT, 12, 0)
+        rapi.rpgBindUV1BufferOfs(uvs, noesis.RPGEODATA_FLOAT, 8, 0)
+        rapi.rpgBindBoneIndexBufferOfs(bytes(weightIndices), noesis.RPGEODATA_INT, 16, 0, 4)
+        rapi.rpgBindBoneWeightBufferOfs(bytes(weightValues), noesis.RPGEODATA_FLOAT, 16, 0, 4)
+        for name, faces, count in commits:
+            rapi.rpgSetMaterial(name)
+            rapi.rpgCommitTriangles(faces, INDICES_TYPES[self.vertexIndexSize], count, noesis.RPGEO_TRIANGLE, 1)
 
         # displaySlots
         displaySlotCount = bs.readInt()
