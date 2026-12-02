@@ -22,9 +22,13 @@ python/openoesis/plugin.py for the full API.
   texPaletteIndices(tex, minColors), as Noesis_GetTexPalRgba / Noesis_GetTexPalIndicesRgba:
   the palette a NoeTexture carries (setPaletteData) with -paltransindex / -paltranscolor
   applied, and its 8-bit indices.
+- glTF writer hot paths (openoesis' crates/openoesis-formats/src/gltf.rs, here in numpy with the
+  same float32 results): gltfDecompose(mats), gltfReduceKeys(times, values, comps, slerp).
 Not here (openoesis-only): the native codecs (pngDecode, fbxParse, ...), ddsAti2NoNormalize,
 pngTransIndex.
 """
+import numpy as np
+
 from openoesis.anim import FrameMatAnim, KeyFramedAnim, Skeleton
 from openoesis.model import engineMaterial as defaultMaterial
 from openoesis.model import keyArrays, meshArrays, setKeyArrays
@@ -33,7 +37,7 @@ from openoesis.sidecar import MaterialDecoder, MaterialEncoder, applyMaterialSid
 __all__ = ["meshArrays", "setKeyArrays", "keyArrays", "defaultMaterial", "Skeleton", "KeyFramedAnim", "FrameMatAnim",
            "MaterialEncoder", "MaterialDecoder", "materialSidecar", "applyMaterialSidecar", "reportUnrepresented",
            "reportLosses", "leftHandedPreference", "builtinOption", "getTextureBeingWritten", "texPaletteRgba",
-           "texPaletteIndices"]
+           "texPaletteIndices", "gltfDecompose", "gltfReduceKeys"]
 
 
 def reportUnrepresented(feature, count=1, unit="materials"):
@@ -101,3 +105,123 @@ def texPaletteIndices(tex, minColors=0):
     from openoesis import imageopts
 
     return imageopts.texPaletteIndices(tex, minColors)
+
+
+# --- glTF writer hot paths (openoesis_formats::gltf, noesis_misc.dll 18018c770) ---------------
+
+_F = np.float32
+_GLTF_EPS = _F(0.001)
+
+
+def _floats(data):
+    return np.frombuffer(memoryview(data).cast("B"), "<f4") if not isinstance(data, np.ndarray) \
+        else np.ascontiguousarray(data, "<f4").ravel()
+
+
+def gltfDecompose(mats):
+    """Float32 data of 4x3 Noesis matrices (12 floats each) -> float32 bytes of translation (3),
+    rotation (4) and scale (3) per matrix, as the glTF writer derives them: the rotation from
+    the transposed matrix (Math_MatToQuat), the scale from the transposed matrix's row lengths
+    (summed in double, rounded to float, square root in double, rounded to float)."""
+    m = _floats(mats)
+    m = m[:len(m) // 12 * 12].reshape(-1, 12)
+    t = m[:, [0, 3, 6, 1, 4, 7, 2, 5, 8, 9, 10, 11]]
+    out = np.empty((len(m), 10), _F)
+    out[:, 0:3] = t[:, 9:12]
+    with np.errstate(all="ignore"):
+        # Math_MatToQuat: rows normalized (Math_VecNorm: unless zero length), then the branches
+        r = t[:, :9].copy()
+        for a in (0, 3, 6):
+            x, y, z = r[:, a], r[:, a + 1], r[:, a + 2]
+            length = np.sqrt(x * x + y * y + z * z)
+            inv = _F(1.0) / length
+            nz = length != 0.0
+            r[:, a:a + 3] = np.where(nz[:, None], np.stack([x * inv, y * inv, z * inv], 1), r[:, a:a + 3])
+        q = np.empty((len(m), 4), _F)
+        one, two, quarter = _F(1.0), _F(2.0), _F(0.25)
+        tr = r[:, 4] + r[:, 0] + r[:, 8]
+        s = _F(0.5) / np.sqrt(tr + one)
+        b0 = np.stack([(r[:, 5] - r[:, 7]) * s, (r[:, 6] - r[:, 2]) * s, (r[:, 1] - r[:, 3]) * s, quarter / s], 1)
+        t1 = np.sqrt(((r[:, 0] + one) - r[:, 4]) - r[:, 8]) * two
+        b1 = np.stack([t1 * quarter, (r[:, 3] + r[:, 1]) / t1, (r[:, 6] + r[:, 2]) / t1, (r[:, 5] - r[:, 7]) / t1], 1)
+        t2 = np.sqrt(((r[:, 4] + one) - r[:, 0]) - r[:, 8]) * two
+        b2 = np.stack([(r[:, 3] + r[:, 1]) / t2, t2 * quarter, (r[:, 7] + r[:, 5]) / t2, (r[:, 6] - r[:, 2]) / t2], 1)
+        t3 = np.sqrt(((r[:, 8] + one) - r[:, 0]) - r[:, 4]) * two
+        b3 = np.stack([(r[:, 6] + r[:, 2]) / t3, (r[:, 7] + r[:, 5]) / t3, t3 * quarter, (r[:, 1] - r[:, 3]) / t3], 1)
+        c0 = ~(tr <= 0.0)
+        c1 = ~c0 & ~((r[:, 0] <= r[:, 4]) | (r[:, 0] <= r[:, 8]))
+        c2 = ~c0 & ~c1 & ~(r[:, 4] <= r[:, 8])
+        q[:] = b3
+        q[c2] = b2[c2]
+        q[c1] = b1[c1]
+        q[c0] = b0[c0]
+        out[:, 3:7] = q
+        d = t[:, :9].astype(np.float64).reshape(-1, 3, 3)
+        sq = (d[:, :, 0] * d[:, :, 0] + d[:, :, 1] * d[:, :, 1] + d[:, :, 2] * d[:, :, 2]).astype(_F)
+        out[:, 7:10] = np.sqrt(sq.astype(np.float64)).astype(_F)
+    return out.tobytes()
+
+
+def _gltfNear(a, b):
+    return bool(np.all(np.abs(a - b) <= _GLTF_EPS))
+
+
+def _gltfLerpTest(t0, t1, t2, v0, v1, v2):
+    """FUN_18018c210: the middle key is within 0.001 of the lerp of its neighbours."""
+    d = t2 - t0
+    if d <= 0.0:
+        return True
+    f = (t1 - t0) / d
+    with np.errstate(all="ignore"):
+        return bool(np.all(np.abs(v0 + (v2 - v0) * f - v1) <= _GLTF_EPS))
+
+
+def _gltfSlerpTest(t0, t1, t2, q0, q1, q2):
+    """FUN_18018c350: the middle key is within 0.001 of the slerp of its neighbours."""
+    from noesis import mathops
+
+    d = t2 - t0
+    if not d > 0.0:
+        return True
+    f = (t1 - t0) / d
+    with np.errstate(all="ignore"):
+        q = np.array(mathops.quatSlerp(list(q0), list(q2), f), _F)
+        return bool(np.all(np.abs(q - q1) <= _GLTF_EPS))
+
+
+def gltfReduceKeys(times, values, comps, slerp):
+    """Float32 data of key times and values (`comps` per key) -> uint32 bytes of the indices of
+    the keys left after dropping keys their neighbours interpolate to (lerp, or slerp for
+    rotations) and the second of two equal keys, repeated until nothing changes
+    (FUN_1801939e0/180193bf0)."""
+    t = _floats(times)
+    v = _floats(values)
+    comps = int(comps)
+    if comps <= 0 or len(v) != len(t) * comps or (slerp and comps != 4):
+        raise RuntimeError("Bad params.")
+    v = v.reshape(-1, comps)
+    tl = list(t)  # float32 scalars
+    vl = list(v)
+    test = _gltfSlerpTest if slerp else _gltfLerpTest
+    # The DLL walks the list with j and i = j - 1, deleting key i when the keys j - 2, i, j pass
+    # the test; a pass is a compaction: each key is pushed after popping the last kept key if it
+    # lies between the one before it and this key. Two keys left at the start of a pass: the
+    # second goes if it is equal to the first.
+    keys = list(range(len(tl)))
+    while len(keys) >= 2:
+        if len(keys) == 2:
+            if _gltfNear(vl[keys[0]], vl[keys[1]]):
+                keys = keys[:1]
+            break
+        changed = False
+        kept = keys[:2]
+        for c in keys[2:]:
+            a, b = kept[-2], kept[-1]
+            if test(tl[a], tl[b], tl[c], vl[a], vl[b], vl[c]):
+                kept.pop()
+                changed = True
+            kept.append(c)
+        keys = kept
+        if not changed:
+            break
+    return np.array(keys, "<u4").tobytes()

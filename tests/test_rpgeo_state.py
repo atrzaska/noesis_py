@@ -92,6 +92,18 @@ def test_transform_is_transform_point(rpg):
     assert list(m.__dict__[rsmodel.DATA]["tangents"][0]) == [1, 0, 0, 1]
 
 
+def test_transformed_normals_have_no_negative_zero(rpg):
+    """A normal's transformed component that sums to -0 comes out +0 (openoesis' rpgeo.rs adds
+    0 where a point gets the origin)."""
+    rapi.rpgBindPositionBuffer(floats(1, 0, 0, 0, 1, 0, 0, 0, 1), noesis.RPGEODATA_FLOAT, 12)
+    rapi.rpgBindNormalBuffer(floats(1, 0, 0, 1, 0, 0, 1, 0, 0), noesis.RPGEODATA_FLOAT, 12)
+    rapi.rpgSetTransform(NoeMat43((NoeVec3((-1, -0.0, -0.0)), NoeVec3((-0.0, -1, -0.0)), NoeVec3((-0.0, -0.0, 1)),
+                                   NoeVec3((0, 0, 0)))))
+    commit([0, 1, 2])
+    n = np.asarray(mesh0().__dict__[rsmodel.DATA]["normals"])
+    assert n[0].tolist() == [-1, 0, 0] and not np.signbit(n[:, 1:]).any()
+
+
 def test_transform_none_and_bad_matrix(rpg):
     rapi.rpgSetTransform(ROT)
     rapi.rpgSetTransform(None)

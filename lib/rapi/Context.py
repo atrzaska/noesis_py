@@ -179,15 +179,14 @@ def widen(v, width, fill=0.0, last=None):
 
 
 def transformRows(m, v, translate):
-    """Math_TransformPointByMatrix / TransformNormalByMatrix: out[i] = row i . v (+ origin i),
-    in the engine's operation order (float32)."""
+    """Math_TransformPointByMatrix / TransformNormalByMatrix: out[i] = row i . v + origin i
+    (normals: + 0, as openoesis' rpgeo.rs transform, which turns a -0 sum into +0), in the
+    engine's operation order (float32)."""
     out = np.empty((len(v), 3), F32)
     for i in range(3):
         r = m[i]
         c = r[1] * v[:, 1] + r[0] * v[:, 0] + r[2] * v[:, 2]
-        if translate:
-            c = c + m[3][i]
-        out[:, i] = c
+        out[:, i] = c + (m[3][i] if translate else F32(0.0))
     return out
 
 

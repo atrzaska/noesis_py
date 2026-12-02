@@ -54,10 +54,18 @@ BSP, ...) and, ported from openoesis:
 - **3MF** (`fmt_3mf.py`, 3D Manufacturing Format; not in Noesis): reading and writing, with
   base materials, vertex colours and textures. `-3mfmm` converts to millimetres on reading,
   `-3mfunit <unit>` names the unit written.
+- **glTF** (`fmt_gltf.py` + `_gltf_write.py`, Noesis' glTF Model / glTF Binary Model):
+  `.gltf` and `.glb` reading (scene nodes as bones, skins, materials and embedded or external
+  textures, animations, morph targets with `-gltfmorphs`, sparse accessors) and writing (Noesis'
+  `.gltf` layout with `<name>0.bin` and PNG textures; `.glb` with the images embedded, an
+  openoesis extension). Materials keep every NoeMaterial attribute in the `OPENOESIS_material`
+  extension (`-gltfnoopenoesis`: Noesis' plain output). Options: `-gltfscene`, `-gltfanimrate`,
+  `-gltfmeshgroup`, `-gltfkeepbind`, `-gltfnoared`, ... (`noesis --help` lists them).
 
     noesis model.3mf                       # view
     noesis model.pmx -o model.3mf          # convert
     noesis model.3mf -o model.stl
+    noesis model.glb -o model.gltf
 
 # Model building (rpgeo)
 

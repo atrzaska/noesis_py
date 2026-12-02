@@ -591,22 +591,45 @@ def imageGetTGAFromRGBA32(data, width, height):
 
 
 def imageWritePNGBuffer(data, width, height):
-    """An RGBA PNG of the pixels (8 bits per channel; missing data reads as 0)."""
+    """Noesis_PNG_WriteToMemory for RGBA32 as the engine's libpng 1.2.5 writes it (missing data
+    reads as 0): 8-bit RGBA, the adaptive per-row filter choice (minimum sum of absolute
+    differences, first filter wins ties), zlib level 1 with Z_FILTERED fed row by row, 8 KiB
+    IDAT chunks. Byte-identical to the engine (and openoesis' filters.rs write_png_rgba) with
+    a zlib whose level-1 deflate matches 1.2.1's (1.2.x does)."""
     width, height = pyarg.cint(width), pyarg.cint(height)
     if width < 1 or height < 1:
         _fail("Bad params.")
     src = _require(data, "Invalid bytes/array type specified.")
-    size = width * height * 4
+    stride = width * 4
+    size = stride * height
     pixels = np.zeros(size, dtype=np.uint8)
-    pixels[:min(size, len(src))] = src[:size]
-    raw = np.zeros((height, width * 4 + 1), dtype=np.uint8)
-    raw[:, 1:] = pixels.reshape(height, width * 4)
+    pixels[:min(size, len(src))] = np.frombuffer(bytes(src[:size]), np.uint8)
+    x = pixels.reshape(height, stride).astype(np.int32)
+    b = np.zeros_like(x)
+    b[1:] = x[:-1]
+    a = np.zeros_like(x)
+    a[:, 4:] = x[:, :-4]
+    c = np.zeros_like(x)
+    c[:, 4:] = b[:, :-4]
+    p = a + b - c
+    pa, pb, pc = np.abs(p - a), np.abs(p - b), np.abs(p - c)
+    paeth = np.where((pa <= pb) & (pa <= pc), a, np.where(pb <= pc, b, c))
+    cands = np.stack([x, x - a, x - b, x - (a + b) // 2, x - paeth]).astype(np.uint8)  # (5, h, stride)
+    v = cands.astype(np.int64)
+    cost = np.where(v < 128, v, 256 - v).sum(axis=2)  # (5, h)
+    best = np.argmin(cost, axis=0)  # the first filter wins ties
+    raw = np.empty((height, stride + 1), dtype=np.uint8)
+    raw[:, 0] = best
+    raw[:, 1:] = cands[best, np.arange(height)]
+    z = zlib.compressobj(1, zlib.DEFLATED, 15, 8, zlib.Z_FILTERED)
+    idat = b"".join(z.compress(row.tobytes()) for row in raw) + z.flush()
 
     def chunk(kind, body):
         return struct.pack(">I", len(body)) + kind + body + struct.pack(">I", zlib.crc32(kind + body) & 0xffffffff)
 
     return bytearray(b"\x89PNG\r\n\x1a\n" + chunk(b"IHDR", struct.pack(">IIBBBBB", width, height, 8, 6, 0, 0, 0))
-                     + chunk(b"IDAT", zlib.compress(raw.tobytes(), 9)) + chunk(b"IEND", b""))
+                     + b"".join(chunk(b"IDAT", idat[i:i + 8192]) for i in range(0, len(idat), 8192))
+                     + chunk(b"IEND", b""))
 
 
 # --- sampling, kernels, float textures ---

@@ -107,6 +107,19 @@ def test_write_png_buffer():
         rapi.imageWritePNGBuffer(QUAD, 0, 2)
 
 
+def test_write_png_buffer_matches_libpng_125():
+    """Sizes and CRCs of the files libpng 1.2.5 + zlib 1.2.1 write for the same pixels, driven
+    like Noesis_PNG_WriteToMemory (openoesis' filters.rs png_matches_libpng_125)."""
+    import zlib
+
+    for w, h, size, crc in ((64, 64, 3852, 0x6f7eb251), (300, 90, 20694, 0xbf8ff44b)):
+        rgba = bytes((((x ^ y) & 255) // (c + 1)) if (x * y) % 7 else ((x * 31 + y * 17 + c * 5) & 255)
+                     for y in range(h) for x in range(w) for c in range(4))
+        png = bytes(rapi.imageWritePNGBuffer(rgba, w, h))
+        assert (len(png), zlib.crc32(png)) == (size, crc), (w, h)
+        assert read_png(png) == (w, h, rgba)
+
+
 # --- imageGetTexRGBA / imageGetTexRGBAFloat -----------------------------------------------
 
 

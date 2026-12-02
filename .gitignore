@@ -1,7 +1,7 @@
 *.pyc
 .DS_Store
 pip/
-data/
+/data/
 lib/noesis_plugins/
 /tmp
 .pytest_cache/
