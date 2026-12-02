@@ -183,3 +183,16 @@ def test_deferred_anims():
     rapi.setDeferredAnims([1, 2])
     assert rapi.getDeferredAnims() == [1, 2]
     rapi.setDeferredAnims([])
+
+
+def test_builtin_png_writer_is_the_engines():
+    """The built-in .png writer uses the engine's PNG encoder (rapi.imageWritePNGBuffer), as
+    openoesis' fmt_png does: adaptive filters and zlib level 1, not zlib level 6 unfiltered."""
+    import numpy as np
+    import rapi
+    from util import textures
+
+    rgba = np.arange(64 * 48 * 4, dtype=np.uint32).astype(np.uint8).tobytes()
+    png = textures.encodePNG(rgba, 64, 48)
+    assert png == bytes(rapi.imageWritePNGBuffer(rgba, 64, 48))
+    assert textures.builtinRead(png, ".png") is not None

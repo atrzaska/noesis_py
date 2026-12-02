@@ -230,19 +230,12 @@ def loadFile(path):
 # --- writing ---
 
 def encodePNG(rgba, width, height):
-    """A PNG file of RGBA32 pixels (8-bit RGBA, every row with filter 0)."""
-    stride = width * 4
-    raw = bytearray()
-    rgba = bytes(rgba)
-    for y in range(height):
-        raw.append(0)
-        raw += rgba[y * stride:(y + 1) * stride]
+    """A PNG file of RGBA32 pixels as the engine writes it (rapi.imageWritePNGBuffer:
+    Noesis_PNG_WriteToMemory, libpng 1.2.5's adaptive filters and zlib level 1), as openoesis'
+    fmt_png writes PNGs."""
+    import rapi
 
-    def chunk(kind, body):
-        return struct.pack(">I", len(body)) + kind + body + struct.pack(">I", zlib.crc32(kind + body) & 0xffffffff)
-
-    return (b"\x89PNG\r\n\x1a\n" + chunk(b"IHDR", struct.pack(">IIBBBBB", width, height, 8, 6, 0, 0, 0))
-            + chunk(b"IDAT", zlib.compress(bytes(raw), 6)) + chunk(b"IEND", b""))
+    return bytes(rapi.imageWritePNGBuffer(bytes(rgba), width, height))
 
 
 def encodePNGIndexed(indices, width, height, palette):
