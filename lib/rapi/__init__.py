@@ -8,6 +8,7 @@ import inc_noesis
 import rapi.pvr
 import rapi.image
 from rapi.imageops import (imageDecodeRaw, imageDecodeDXT, imageDecodeRawPal, imageApplyPalette,
+    imageMedianCut, imageGetPalette,
     imageEncodeRaw, imageFlipRGBA32, imageResample, imageResampleBox, imageResampleNearest,
     imageResampleBicubic, imageScaleRGBA32, imageBlit32, imageOpaqueAlphaRGBA32,
     imageSwapChannelRGBA32, imageCopyChannelRGBA32, imageShiftUpTo8, imageToLinear, imageToGamma,
@@ -160,12 +161,6 @@ def imageFromMortonOrder(data, width, height, dxtBlockBytes):
 
 def imageGaussianBlur(data, width, height, unk_2_0):
     logNotImplementedMethod('imageGaussianBlur', locals())
-
-def imageGetPalette(data, exportWidth, exportHeight, unk_16, null_0, null_1):
-    logNotImplementedMethod('imageGetPalette', locals())
-
-def imageMedianCut(*args):
-    logNotImplementedMethod('imageMedianCut', locals())
 
 def imageNormalMapFromHeightMap(data, width, height, unk_2_0, unk_1_0):
     logNotImplementedMethod('imageNormalMapFromHeightMap', locals())
