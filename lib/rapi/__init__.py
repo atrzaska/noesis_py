@@ -45,6 +45,18 @@ from rapi.host import (getInputName, getOutputName, getLastCheckedName, checkFil
     getInternalViewData, setInternalViewData)
 from rapi.bones import (multiplyBones, createBoneMap, getFlatWeights)
 from rapi.anim import (mergeKeyFramedFloats, createProceduralAnim)
+from rapi.imagetiles import (imageUntileBlockLinearGOB, imageTileBlockLinearGOB,
+    imageBlockLinearGOBBlockHeight, imageBlockLinearGOBMaxBlockHeight, imageUntile1dThin,
+    imageTile1dThin, imageUntilePICA200Raw, imageTilePICA200Raw, imageUntilePICA200ETC,
+    imageTilePICA200ETC, imageArrangeTiles, imageChopTiles8x8, imageTileInto32,
+    imageN64ReadTMEM, imageN64WriteTMEM, imageN64DecodeRGBA32, imageNESDrawTile,
+    imageNESEncodeChar32, imageSNESDecodeCharMode1B0, imageSNESDecodeCharMode4B0,
+    imageSNESEncodeCharMode1B0, imageSNESEncodeCharMode4B0, imageSNESExpandPalette,
+    imageSNESMode1B0DrawTile, imageSNESMode4B0DrawTile, imageGenVDPDecodeChar,
+    imageGenVDPEncodeChar, imageGenVDPExpandPalette, imageGenVDPDrawTile, imageGameBoyDrawTile,
+    imageK052109DrawTile, imageJaguarCRYToRGBA, imageJaguarRGBAToCRY, imageJaguarDecodeWidth,
+    imageJaguarClosestWidth, imageDrawText8x8, imagePSXDecodeVideoFrame, imagePSXMDEC,
+    mw_tw_dmagfxcopy)
 from util import logNotImplementedMethod, notImplemented
 
 # state

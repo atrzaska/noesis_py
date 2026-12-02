@@ -48,7 +48,11 @@ test                            # bin/test: pytest tests/ (args go to pytest)
   (median cut: imageMedianCut, imageGetPalette, -imgmcut), `rapi/dxtencode.py` (imageEncodeDXT
   BC1-5: the engine's stb_dxt, all blocks at once; imageDXTRemoveFlatFractionBlocks),
   `rapi/tiling.py` (Xbox 360 untiling, Morton order, PSP and PS2 (un)twiddling through a
-  simulated GS memory, as index arrays), `rapi/filters.py` (imageGaussianBlur,
+  simulated GS memory, Tegra block-linear GOBs, AMD 1D thin, PICA200, as index arrays),
+  `rapi/consoles.py` (SNES/Mega Drive/NES/Game Boy/K052109 characters and tile draws, Jaguar
+  CRY, N64 TMEM and texels, tile arrange/chop/repeat, 8x8 text, the Midway DMA blitter),
+  `rapi/psx.py` (PlayStation MDEC video; argument checks for these three in
+  `rapi/imagetiles.py`), `rapi/filters.py` (imageGaussianBlur,
   imageNormalMapFromHeightMap) and `rapi/pvr.py`
   use numpy, ported from openoesis' image.rs / image_codecs in 32-bit float with the engine's
   operation order (results match openoesis byte for byte; `tests/test_image_openoesis_match.py`

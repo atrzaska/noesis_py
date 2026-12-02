@@ -121,7 +121,6 @@ def test_blit32_clip_and_alpha():
     assert dest == bytearray([0, 0, 0, 200, 7, 7, 7, 150])
 
 
-@pytest.mark.skip(reason="not implemented in noesis_py")
 def test_tile_into32():
     dest = bytearray(4 * 4 * 4)
     assert rapi.imageTileInto32(dest, 4, 4, QUAD, 2, 2, 0, 0) is None
@@ -302,7 +301,6 @@ def test_prefilter_roughness_constant_normals_keeps_roughness():
         rapi.imagePrefilterRoughness(rough, 2, 2, 4, 1.0, normals, 2, 2, 0, 0)
 
 
-@pytest.mark.skip(reason="not implemented in noesis_py")
 def test_draw_text_8x8():
     canvas = bytearray(16 * 8 * 4)
     assert rapi.imageDrawText8x8(canvas, 16, 8, 0, 0, 0, (255, 0, 0, 255), "A") is None

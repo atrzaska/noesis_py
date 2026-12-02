@@ -228,7 +228,6 @@ def gob_offset(xb, y, width_bytes, block_height):
     return offset
 
 
-@pytest.mark.skip(reason="not implemented in noesis_py")
 @pytest.mark.parametrize("w,h,bpe,bh", [(16, 16, 4, 2), (32, 32, 4, 4), (64, 8, 1, 1)])
 def test_block_linear_gob(w, h, bpe, bh):
     tiled = ramp(w * bpe * h)
@@ -241,7 +240,6 @@ def test_block_linear_gob(w, h, bpe, bh):
     assert retiled[:len(tiled)] == bytearray(tiled)
 
 
-@pytest.mark.skip(reason="not implemented in noesis_py")
 def test_block_linear_gob_block_heights():
     # start at 1 << log2 and halve while more than needed (8 rows per GOB)
     assert rapi.imageBlockLinearGOBBlockHeight(8, 4) == 1
@@ -255,7 +253,6 @@ def test_block_linear_gob_block_heights():
 # --- AMD 1D thin ---------------------------------------------------------------------------
 
 
-@pytest.mark.skip(reason="not implemented in noesis_py")
 @pytest.mark.parametrize("w,h,bits", [(16, 8, 8), (16, 16, 32), (8, 8, 16)])
 def test_1d_thin(w, h, bits):
     bpe = bits // 8
@@ -271,7 +268,6 @@ def test_1d_thin(w, h, bits):
     assert rapi.imageUntile1dThin(tiled, w, h, bits, 0)[:len(linear)] == bytearray(linear)
 
 
-@pytest.mark.skip(reason="not implemented in noesis_py")
 def test_1d_thin_block_compressed_round_trip():
     # 64x64 DXT1: 16x16 blocks of 8 bytes (4 bits per texel)
     data = ramp(16 * 16 * 8)
@@ -290,7 +286,6 @@ def pica_z(x, y):
     return z
 
 
-@pytest.mark.skip(reason="not implemented in noesis_py")
 @pytest.mark.parametrize("bpp", [1, 2, 4])
 def test_pica200_raw(bpp):
     w, h = 16, 8
@@ -304,7 +299,6 @@ def test_pica200_raw(bpp):
     assert rapi.imageUntilePICA200Raw(tiled, w, h, bpp) == bytearray(linear)
 
 
-@pytest.mark.skip(reason="not implemented in noesis_py")
 def test_pica200_etc_round_trip():
     data = ramp(16 * 8)  # 16x16 ETC1: 4x4 blocks of 8 bytes
     tiled = rapi.imageTilePICA200ETC(data, 16, 16, 8)
@@ -317,7 +311,6 @@ def test_pica200_etc_round_trip():
 # --- N64 -----------------------------------------------------------------------------------
 
 
-@pytest.mark.skip(reason="not implemented in noesis_py")
 def test_n64_tmem():
     # 8x4 8-bit texels: odd rows have the 32-bit words of every 64-bit word swapped
     data = ramp(32)
@@ -336,7 +329,6 @@ def test_n64_tmem():
         rapi.imageN64ReadTMEM(data[:20], 8, 2, 16)
 
 
-@pytest.mark.skip(reason="not implemented in noesis_py")
 def test_n64_decode_rgba32():
     # RGBA16 (5551), big-endian: 0xF801 = red, alpha bit set
     out = rapi.imageN64DecodeRGBA32(bytes([0xF8, 0x01, 0x07, 0xC0] * 2), b"", 4, 1, 0, 2, 0)

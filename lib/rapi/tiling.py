@@ -1,7 +1,8 @@
 """Image (un)tiling and swizzling for rapi.image*: Xbox 360 (XGUntileSurface), Morton order
 (Image_MortonOrderEx), PSP (Noesis_(Un)TwiddlePSP) and PS2 (Noesis_(Un)TwiddlePS2, the
-simulated GS local memory, Noesis_WriteAndReadbackPS2Explicit32). Ported from openoesis-core
-image.rs / image_tiles/tiles.rs: the same byte layout, with every per-texel loop turned into
+simulated GS local memory, Noesis_WriteAndReadbackPS2Explicit32), Tegra block-linear GOBs and
+AMD 1D thin (noesis_misc.dll) and PICA200 (3DS). Ported from openoesis-core image.rs /
+image_tiles/{tiles,gob,pica}.rs: the same byte layout, with every per-texel loop turned into
 index arrays (gathers and scatters in numpy). Where the original's sequential loop writes the
 same destination twice, the later write wins (scatterLast)."""
 import numpy as np
@@ -372,3 +373,192 @@ def ps2WriteAndReadback32(data, writeW, writeH, width, height, bpp):
     out = np.array(data, dtype=U8)
     out[:n] = tmp[:n]
     return out
+
+
+# --- shared byte copies -----------------------------------------------------------------
+
+M32 = 0xFFFFFFFF
+
+
+def copyBytes(dst, d, src, s, n, ordered=False):
+    """For element starts d (destination) and s (source), arrays in the original's loop order:
+    copy n bytes each (openoesis image_tiles::copy): source bytes outside src read as 0,
+    destination bytes outside dst are dropped. `ordered`: destinations may repeat, the last
+    write wins."""
+    if n <= 0 or not len(d):
+        return
+    k = np.arange(n, dtype=I64)
+    d = (np.asarray(d, dtype=I64)[:, None] + k).ravel()
+    s = (np.asarray(s, dtype=I64)[:, None] + k).ravel()
+    ok = (d >= 0) & (d < len(dst))
+    d, s = d[ok], s[ok]
+    inside = (s >= 0) & (s < len(src))
+    vals = np.zeros(len(s), dtype=U8)
+    vals[inside] = src[s[inside]]
+    if ordered:
+        scatterLast(dst, d, vals)
+    else:
+        dst[d] = vals
+
+
+# --- Tegra block-linear GOBs / AMD 1D thin ------------------------------------------------
+# openoesis-core image_tiles/gob.rs (noesis_misc.dll Noesis_(Un)TileBlockLinearGOBs,
+# Noesis_TileCalculateBlockLinearGOBBlockHeight, Noesis_BlockLinearGOBMaxBlockHeightFor-
+# DefaultLayout, NoesisMisc_(Un)Tile1dThin). Offsets are 32-bit unsigned as in the original.
+
+def nextPow2(v):
+    """Math_NextPow2 in C int arithmetic."""
+    x = (v - 1) & M32
+    x |= x >> 1
+    x |= x >> 2
+    x |= x >> 4
+    x |= x >> 8
+    x = ((x | x >> 16) + 1) & M32
+    return x - (1 << 32) if x & 0x80000000 else x
+
+
+def gobBlockHeight(height, log2Max):
+    """Block height in GOBs for `height` rows: 1 << log2Max, halved while more than needed."""
+    rows = nextPow2(height) & M32
+    bh = 1 << ((log2Max & 0xFF) & 31)
+    while bh > 1 and rows < (bh * 8) & M32:
+        bh >>= 1
+    return bh
+
+
+def gobMaxBlockHeight(height, flags):
+    """log2 of mip 0's block height under the default layout (flags: low byte the log2 of the
+    minimum, bit 8 a strict comparison)."""
+    height, flags = height & M32, flags & M32
+    lo = flags & 0xFF
+    rows = ((height >> 1) + height) & M32
+    bh, log2 = 16, 4
+    if lo >= log2:
+        return log2
+    while True:
+        bh = ((bh >> 1) | (bh << 31)) & M32  # rotate right
+        gobRows = (bh << 4) & M32
+        if (gobRows <= rows) if not flags & 0x100 else (gobRows < rows):
+            return log2
+        log2 -= 1
+        if log2 <= lo:
+            return log2
+
+
+def gobOffset(x, y, rowGobs, blockHeight):
+    """Byte offset of byte x of row y (arrays) in a block-linear surface."""
+    blockRows = (blockHeight * 8) & M32
+    gob = ((((x >> 6) + rowGobs * (y // blockRows)) & M32) * blockHeight + ((y % blockRows) >> 3)) & M32
+    a = (((gob * 16) & M32) + (y & 6)) * 2 & M32
+    a = ((y & 1) + a) * 2 & M32
+    a = ((x & 0x20) + a) * 4 & M32
+    a = ((x & 0x10) + a) * 2 & M32
+    return ((x & 0xF) + a) & M32
+
+
+def blockLinearGobs(dstSize, src, width, height, blockHeight, bpe, tile):
+    """Noesis_UntileBlockLinearGOBs (tile False: src is tiled) / Noesis_TileBlockLinearGOBs
+    into dstSize bytes. width, height in elements of bpe bytes, blockHeight in GOBs; elements
+    whose source runs past src are zeroed, destinations past dst dropped."""
+    dst = np.zeros(dstSize, dtype=U8)
+    width, height, blockHeight, bpe = width & M32, height & M32, blockHeight & M32, bpe & M32
+    if bpe == 0 or (blockHeight * 8) & M32 == 0 or not width or not height:
+        return dst
+    pitch = ((width * bpe + 0x3F) & M32) & ~0x3F
+    rowGobs = ((pitch - pitch % bpe + 0x3F) & M32) >> 6
+    y, xi = np.divmod(np.arange(width * height, dtype=I64), width)
+    x = (xi * bpe) & M32
+    tiled = gobOffset(x, y, rowGobs, blockHeight)
+    linear = (y * ((width * bpe) & M32) + x) & M32
+    s, d = (linear, tiled) if tile else (tiled, linear)
+    ok = d + bpe <= dstSize
+    s, d = s[ok], d[ok]
+    inside = s + bpe <= len(src)
+    k = np.arange(bpe, dtype=I64)
+    dst[(d[inside][:, None] + k).ravel()] = src[(s[inside][:, None] + k).ravel()]
+    # elements with their source out of range stay zero
+    return dst
+
+
+THIN_ORDER = np.array([
+    0, 1, 8, 9, 2, 3, 10, 11, 16, 17, 24, 25, 18, 19, 26, 27, 4, 5, 12, 13, 6, 7, 14, 15, 20,
+    21, 28, 29, 22, 23, 30, 31, 32, 33, 40, 41, 34, 35, 42, 43, 48, 49, 56, 57, 50, 51, 58, 59,
+    36, 37, 44, 45, 38, 39, 46, 47, 52, 53, 60, 61, 54, 55, 62, 63], dtype=I64)
+
+
+def thin1d(dstSize, src, width, height, bits, blockCompressed, untile):
+    """NoesisMisc_Untile1dThin (untile) / NoesisMisc_Tile1dThin: 8x8-element micro tiles laid
+    out row by row; bits per texel, or with blockCompressed 4x4 blocks of bits * 16 bits."""
+    dst = np.zeros(dstSize, dtype=U8)
+    width, height, bits = width & M32, height & M32, bits & M32
+    cols, rows = (width >> 2, height >> 2) if blockCompressed else (width, height)
+    bpe = ((bits * 2) & M32) if blockCompressed else bits >> 3
+    if cols == 0 or rows == 0:
+        return dst
+    n = np.arange(rows * cols, dtype=I64)
+    sequential = (n * bpe) & M32
+    base = (n >> 6) << 3
+    order = THIN_ORDER[n & 63]
+    linear = ((((base % cols) + (order & 7)) * bpe) & M32) \
+        + (((((order >> 3) + (base // cols) * 8) & M32) * cols & M32) * bpe & M32)
+    linear &= M32
+    d, s = (linear, sequential) if untile else (sequential, linear)
+    ok = (((s + bpe) & M32) <= len(src)) & (((d + bpe) & M32) <= dstSize)
+    # untiling a width that is no multiple of 8 lets tiles overlap: the later one wins
+    copyBytes(dst, d[ok], src, s[ok], bpe, ordered=untile and cols % 8 != 0)
+    return dst
+
+
+# --- PICA200 (3DS) ------------------------------------------------------------------------
+# openoesis-core image_tiles/pica.rs (engine Image_(Un)TilePICA200Raw / Image_(Un)TilePICA200ETC)
+
+def _morton8(x, y):
+    m = np.zeros_like(x)
+    for b in range(3):
+        m |= ((x >> b) & 1) << (2 * b) | ((y >> b) & 1) << (2 * b + 1)
+    return m
+
+
+def pica200Raw(src, width, height, bpp, tile):
+    """Image_UntilePICA200Raw (tile False) / Image_TilePICA200Raw into a buffer the size of
+    src: bpp-byte (1-8) pixels in 8x8 Z-ordered tiles, tiles row by row; partial tiles at the
+    right edge spill into the next row of the linear side. Other bpp give zeros."""
+    dst = np.zeros(len(src), dtype=U8)
+    if not 1 <= bpp <= 8 or width <= 0 or height <= 0:
+        return dst
+    tilesX, tilesY = (width - 1) // 8 + 1, (height - 1) // 8 + 1
+    t = np.arange(tilesX * tilesY, dtype=I64)
+    ty, tx = np.divmod(t, tilesX)
+    k = np.arange(64, dtype=I64)
+    r, c = k // 8, k % 8
+    linear = ((ty[:, None] * 8 + r) * width + tx[:, None] * 8 + c).ravel()
+    tiled = (t[:, None] * 64 + _morton8(c, r)).ravel()
+    d, s = (tiled, linear) if tile else (linear, tiled)
+    copyBytes(dst, d * bpp, src, s * bpp, bpp, ordered=not tile and width % 8 != 0)
+    return dst
+
+
+def pica200ETC(src, width, height, blockSize, flags, tile):
+    """Image_UntilePICA200ETC (tile False) / Image_TilePICA200ETC into a buffer the size of
+    src: blockSize-byte ETC1 blocks in 2x2-block Z-ordered groups. Flag 1 then byte-swaps the
+    last 8 bytes of every block of 8 or more bytes."""
+    dst = np.zeros(len(src), dtype=U8)
+    bs = blockSize
+    blocksX = _wrap32(((_wrap32(width + 7) >> 2) & M32) & ~1)
+    blocksY = _wrap32(((_wrap32(height + 7) >> 2) & M32) & ~1)
+    total = blocksX * blocksY * bs
+    if blocksY > 0 and blocksX > 0:
+        by = np.arange(0, blocksY, 2, dtype=I64)
+        bx = np.arange(0, blocksX, 2, dtype=I64)
+        dx = np.array([0, 1, 0, 1], dtype=I64)
+        dy = np.array([0, 0, 1, 1], dtype=I64)
+        linear = (((by[:, None, None] + dy) * blocksX + bx[None, :, None] + dx) * bs).ravel()
+        seq = np.arange(len(linear), dtype=I64) * bs
+        d, s = (seq, linear) if tile else (linear, seq)
+        copyBytes(dst, d, src, s, max(bs, 0))
+    if flags & 1 and bs > 7 and total > 0:
+        at = np.arange(0, total, bs, dtype=I64) + bs - 8
+        at = at[(at >= 0) & (at + 8 <= len(dst))]
+        idx = at[:, None] + np.arange(8, dtype=I64)
+        dst[idx] = dst[idx[:, ::-1]]
+    return dst
