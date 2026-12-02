@@ -50,6 +50,10 @@ an earlier folder's plugin wins when two have the same module name.
 `lib/plugins/` holds the bundled plugins: model formats (PMX/PMD, Metasequoia, NIF, Quake 2
 BSP, ...) and, ported from openoesis:
 
+- **DDS** (`fmt_dds.py`, Noesis' DDS Image): every block-compressed format (BC1-BC7 with BC6H
+  and signed BC4/BC5), DX10 uncompressed and float formats, DX9 float FourCCs and masked
+  formats, mips and cube maps; writing keeps a texture's own format and HDR data.
+
 - **STL** (`fmt_stl.py`, Noesis' Standard Tessellation Language Model): ASCII and binary
   reading, binary writing. The preview shows the Z-up model upright (`setAngOfs`).
 - **3MF** (`fmt_3mf.py`, 3D Manufacturing Format; not in Noesis): reading and writing, with
@@ -67,6 +71,54 @@ BSP, ...) and, ported from openoesis:
     noesis model.pmx -o model.3mf          # convert
     noesis model.3mf -o model.stl
     noesis model.glb -o model.gltf
+
+Image files without a plugin (PNG, JPEG, BMP, TGA, GIF) are read by `lib/util/imagecodecs`,
+ports of openoesis' readers (the same pixels), and written as PNG, TGA or BMP (PNG with the
+engine's encoder).
+
+# Plugin API
+
+The whole official API of NoesisPython.dll exists: the 267 `noesis` and 318 `rapi` functions,
+the `inc_noesis` classes and the constants, ported from openoesis (which matches the decompiled
+engine; results and error messages are the same, see openoesis' `docs/differences.md`). As in
+openoesis:
+
+- 11 functions are left out on purpose and raise `RuntimeError("... is not implemented in
+  noesis_py (reason)")`: `rapi.imageTileAMDR600`, `imageUntileAMDR600`, `imageTileAMDRDNA`,
+  `imageUntileAMDRDNA`, `imageCalculateAMDRDNAMipInfo` (AMD's AddrLib), `imageJaguarDecodeBPEG`,
+  `imageJaguarGetBPEGSize` (an embedded Jaguar emulator), `imageEncodeETC`, `imageEncodeASTC`
+  (the embedded etcpack / astcenc encoders), `imageTransformTangentSpaceNormals` (a software
+  UV-space rasterizer) and `noesis.jaguarM68KDisassemble` (the Musashi disassembler).
+  `imageEncodeDXT` encodes BC1-BC5, not BC6H/BC7.
+- Hardware: the serial ports (`noesis.com*`) work on macOS and Linux (termios); USB, desktop
+  capture, the debugger and the VR menu have no backend and return Noesis' failure values
+  (`usbOpenDevice` -1, `desktopCapStart` False, ...).
+
+Everything is Python and numpy (no compiled extension): codecs, decompressors and rpgeo give the
+same bytes as openoesis' Rust, more slowly (see Performance).
+
+# Built-in options
+
+Noesis' own command-line options that noesis_py applies (as openoesis; its `docs/differences.md`
+lists all 176 with where Noesis applies each):
+
+- the export pass (Noesis' model pass, only when converting with `-o`, never for the preview):
+  `-scale`, `-rotate`, `-posoffset`, `-flipax`, `-flipuv`, `-flipuvidx`, `-flipuv1m`,
+  `-recenter`, `-morphframe`, `-vertclr`, `-smoothnorm` (which also smooths the preview, unlike
+  Noesis), `-renamebone`, `-brem`, `-brot`, `-bmoda`, `-bakeposescale`, `-bakeanimscale`,
+  `-removeskelscale`, `-noanims`, `-nogeo`, `-noskel`, `-modelindex`, `-loadanim`,
+  `-loadanimsingle`, `-loadanimscale`, `-animfilter`, `-maxverts`, `-maxtris`, `-maxbones`,
+  `-maxvertweights`, `-combinemeshes`, `-edgewelder`, `-killdupfaces`, and on textures `-imgresz`,
+  `-imgcrop`, `-imgcropio`, `-imgcroplr`, `-imgcroprect`, `-imgbicubic`, `-imgmcut`;
+- texture export: `-notex`, `-notex_internal`, `-texexidx`, `-texexcnt`, `-texexsel`,
+  `-exportprvtex`, `-fulltexpath`, `-forcedeppath`, `-imgoutex`;
+- images and writers: `-paltransindex`, `-paltranscolor`, `-pngpal`, `-ddsnohdr`,
+  `-ddsati2nonorm`;
+- loading: `-rpgswaphand`, `-rpgsanweight`, `-nopreviewtex`;
+- session: `-logfile`, `-nopause`.
+
+    noesis model.stl -rotate 90 0 0 -o model.glb       # a Z-up STL as an upright glTF
+    noesis model.pmx -maxbones 64 -killdupfaces -o out.glb
 
 # Model building (rpgeo)
 
@@ -181,24 +233,12 @@ screenshots. The window title is the file's name.
 | F12, Cmd/Ctrl+Shift+S | screenshot (`noesis-py-<time>.png` in the working directory, without the help icon and the overlays) |
 | esc | leave fullscreen, else quit |
 
-# Work In Progress
+# Not implemented
 
-This project is a work in progress. At the moment it only allows basic viewing of noesis supported models.
-
-There are currently many methods that are not implemented yet.
-
-To view a list of not implemented methods please run (`ag` program is required):
-
-    ag logNotImplementedMethod
-    ag "\*args"
-    
-
-# Not implemented features
-
-- morph playback in the preview (meshes have their morph frames)
-- noesis tools menu (tools register, but there is no UI to run them)
-- full pvr support
-
+- morph playback in the preview (meshes have their morph frames, writers export them)
+- the tools menu (plugins' tools register, but there is no UI to run them)
+- Noesis' other built-in options (decimation, index/strip ordering, toon shells, vertex bones,
+  bone maps, ...) and its native formats that have no Python plugin
 
 # Configuration
 
@@ -207,10 +247,12 @@ Supported environement variables that can be manipulated
     DEBUG=true # turns on debug logging, default false
     SCALE=2 # scale of the window by 2, default 1
 
-# Problems
+# Performance
 
-This implementation of noesis library is pure python only.
-Loading of the models is currently very slow due to fact that each buffer value needs to be unpacked and converted to noesis classes.
+noesis_py is pure Python and numpy. Vertex data stays in numpy arrays (lists of NoeVec3 etc. are
+built only when a plugin reads them), and image codecs work on whole blocks at once, but byte-
+by-byte formats are slower than in Noesis or openoesis: the decompressors run at about 1-60 MB/s,
+a 4096x4096 PNG decodes in about 1.2 s and a 2048x2048 JPEG in 0.4-1.3 s.
 
 # Licence
 
