@@ -2,8 +2,9 @@
 argument checks and messages of the NoesisPython.dll wrappers).
 
 Inflate/deflate use Python's zlib with the engine's window-bits rules and call pattern, LZMA
-Python's lzma; LZ4, LZO1X, PRS, LZNT1 and LZS01 are pure-Python ports of the engine's
-decoders."""
+Python's lzma; LZ4, LZO1X, LZO2, PRS, LZNT1, LZS01, puff (decompPuff/decompBlast) and FPK are
+pure-Python ports of the engine's decoders, as are LZH melt (rapi/lzh.py) and XMemLZX
+(rapi/lzx.py)."""
 import lzma
 import zlib
 
@@ -562,3 +563,457 @@ def lzs01(src, dstSize):
 def decompLZS01(data, dstSize, unused=0):
     src, dstSize = _source(data, dstSize)
     return _decompressed(lzs01(src, dstSize))
+
+
+# --- LZO2 (Decomp_LZO2: segmented, bounds-checked LZO1X, Retro Studios' games) ---
+
+_LZO2_INPUT_END = 1
+_LZO2_OUTPUT_FULL = 2
+_LZO2_BAD_DISTANCE = 4
+_LZO2_ERROR = 8
+
+
+def _lzo2Segment(src, out, base):
+    """One segment of LZO1X data decoded into out[base:]; returns (bytes written, status).
+    Stops at the first status bit (_LZO2_ERROR for a corrupt stream). Matches cannot reach
+    before the segment's own output."""
+    n = len(src)
+    cap = len(out) - base
+    st = [0, 0, 0]  # ip, op, status
+
+    def byte():
+        ip = st[0]
+        if ip < n:
+            st[0] = ip + 1
+            return src[ip]
+        st[2] |= _LZO2_INPUT_END
+        return 1
+
+    def length(code, mask):
+        if code & mask:
+            return code & mask
+        extra = 0
+        b = byte()
+        while b == 0:
+            extra += 255
+            b = byte()
+        return b + mask + extra
+
+    def literals(count):
+        ip, op = st[0], st[1]
+        if ip + count > n:
+            count = n - ip
+            st[2] |= _LZO2_INPUT_END
+        if op + count > cap:
+            count = cap - op
+            st[2] |= _LZO2_OUTPUT_FULL
+        out[base + op:base + op + count] = src[ip:ip + count]
+        st[0] = ip + count
+        st[1] = op + count
+
+    def copy(dist, count):
+        op = st[1]
+        if dist > op:
+            st[2] |= _LZO2_BAD_DISTANCE
+            return
+        if op + count > cap:
+            count = cap - op
+            st[2] |= _LZO2_OUTPUT_FULL
+        p = base + op
+        if dist >= count:
+            out[p:p + count] = out[p - dist:p - dist + count]
+        else:  # overlapping: repeats
+            for k in range(count):
+                out[p + k] = out[p + k - dist]
+        st[1] = op + count
+
+    code = byte()
+    if code > 17:
+        literals(code - 17)
+        code = byte()
+        if code < 16:
+            st[2] |= _LZO2_ERROR
+    afterLiterals = False
+    while st[2] == 0:
+        if code < 16:
+            if afterLiterals:
+                dist = (code >> 2) + 1 + byte() * 4
+                count = 2
+            else:
+                literals(length(code, 15) + 3)
+                code = byte()
+                afterLiterals = False
+                if code >= 16:
+                    continue
+                dist = (code >> 2) + 0x801 + byte() * 4
+                count = 3
+            trailing = code
+        elif code >= 64:
+            count = (code >> 5) + 1
+            dist = ((code >> 2) & 7) + 1 + byte() * 8
+            trailing = code
+        elif code < 32:
+            m = length(code, 7)
+            lo = byte()
+            hi = byte()
+            d = (lo >> 2) + ((code & 8) + 8) * 0x800 + hi * 64
+            if d == 0x4000:
+                if m != 1:
+                    st[2] |= _LZO2_ERROR
+                break
+            dist = d
+            count = m + 2
+            trailing = lo
+        else:
+            m = length(code, 31)
+            lo = byte()
+            hi = byte()
+            dist = hi * 64 + 1 + (lo >> 2)
+            count = m + 2
+            trailing = lo
+        copy(dist, count)
+        afterLiterals = trailing & 3 != 0
+        if afterLiterals:
+            literals(trailing & 3)
+        code = byte()
+    return st[1], st[2]
+
+
+def lzoSegmented(src, dstSize):
+    """Decomp_LZO2: segments of a big-endian u16 size and that many bytes of LZO1X data
+    (clipped to the input), each decoded into the remaining destination. A segment stops at
+    the end of its input, a full destination or a bad distance; only a corrupt stream fails
+    (None). Output is exactly dstSize bytes (zero where nothing was written). Where the
+    engine would read segment headers past the end of the input this stops."""
+    out = bytearray(dstSize)
+    done = at = 0
+    while done < dstSize and at + 2 <= len(src):
+        size = min(src[at] << 8 | src[at + 1], len(src) - at - 2)
+        at += 2
+        written, status = _lzo2Segment(src[at:at + size], out, done)
+        if status & _LZO2_ERROR:
+            return None
+        done += written
+        at += size
+    return out
+
+
+def decompLZO2(data, dstSize, unused=0):
+    src, dstSize = _source(data, dstSize)
+    return _decompressed(lzoSegmented(src, dstSize))
+
+
+# --- puff (zlib's contrib/puff, behind Decomp_Puff and Decomp_Blast) ---
+
+_PUFF_LBASE = (3, 4, 5, 6, 7, 8, 9, 10, 11, 13, 15, 17, 19, 23, 27, 31, 35, 43, 51, 59, 67, 83,
+               99, 115, 131, 163, 195, 227, 258)
+_PUFF_LEXT = (0, 0, 0, 0, 0, 0, 0, 0, 1, 1, 1, 1, 2, 2, 2, 2, 3, 3, 3, 3, 4, 4, 4, 4, 5, 5, 5, 5, 0)
+_PUFF_DISTS = (1, 2, 3, 4, 5, 7, 9, 13, 17, 25, 33, 49, 65, 97, 129, 193, 257, 385, 513, 769,
+               1025, 1537, 2049, 3073, 4097, 6145, 8193, 12289, 16385, 24577)
+_PUFF_DEXT = (0, 0, 0, 0, 1, 1, 2, 2, 3, 3, 4, 4, 5, 5, 6, 6, 7, 7, 8, 8, 9, 9, 10, 10, 11, 11,
+              12, 12, 13, 13)
+_PUFF_ORDER = (16, 17, 18, 0, 8, 7, 9, 6, 10, 5, 11, 4, 12, 3, 13, 2, 14, 1, 15)
+
+
+def _puffConstruct(lengths):
+    """puff's construct(): (count, symbol, left); left 0 complete, > 0 incomplete, < 0
+    over-subscribed."""
+    count = [0] * 16
+    for l in lengths:
+        count[l] += 1
+    symbol = [0] * len(lengths)
+    if count[0] == len(lengths):
+        return count, symbol, 0
+    left = 1
+    for length in range(1, 16):
+        left = (left << 1) - count[length]
+        if left < 0:
+            return count, symbol, left
+    offs = [0] * 16
+    for length in range(1, 15):
+        offs[length + 1] = offs[length] + count[length]
+    for sym, l in enumerate(lengths):
+        if l:
+            symbol[offs[l]] = sym
+            offs[l] += 1
+    return count, symbol, left
+
+
+class _Puff:
+    """puff(): run() returns (code, bytes written): 0 ok, 1 output full, 2 input exhausted,
+    negative for bad data. The older version noesis.dll embeds: no check for a missing
+    end-of-block code; an incomplete code is allowed when it has a single symbol."""
+
+    def __init__(self, src, dstSize):
+        self.src = src
+        self.out = bytearray(dstSize)
+        self.outcnt = self.incnt = self.bitbuf = self.bitcnt = 0
+
+    def bits(self, need):
+        val = self.bitbuf
+        while self.bitcnt < need:
+            if self.incnt >= len(self.src):
+                raise _Short
+            val |= self.src[self.incnt] << self.bitcnt
+            self.incnt += 1
+            self.bitcnt += 8
+        self.bitbuf = val >> need
+        self.bitcnt -= need
+        return val & ((1 << need) - 1)
+
+    def decode(self, h):
+        count, symbol = h[0], h[1]
+        code = first = index = 0
+        for length in range(1, 16):
+            code |= self.bits(1)
+            c = count[length]
+            if code - c < first:
+                return symbol[index + code - first]
+            index += c
+            first = (first + c) << 1
+            code <<= 1
+        return -10
+
+    def stored(self):
+        self.bitbuf = self.bitcnt = 0
+        src, i = self.src, self.incnt
+        if i + 4 > len(src):
+            return 2
+        length = src[i] | src[i + 1] << 8
+        if src[i + 2] != (~length & 0xff) or src[i + 3] != (~length >> 8 & 0xff):
+            return -2
+        i += 4
+        self.incnt = i
+        if i + length > len(src):
+            return 2
+        if self.outcnt + length > len(self.out):
+            return 1
+        self.out[self.outcnt:self.outcnt + length] = src[i:i + length]
+        self.outcnt += length
+        self.incnt = i + length
+        return 0
+
+    def codes(self, lencode, distcode):
+        out = self.out
+        while True:
+            symbol = self.decode(lencode)
+            if symbol < 0:
+                return symbol
+            if symbol < 256:
+                if self.outcnt == len(out):
+                    return 1
+                out[self.outcnt] = symbol
+                self.outcnt += 1
+            elif symbol > 256:
+                symbol -= 257
+                if symbol >= 29:
+                    return -10
+                length = _PUFF_LBASE[symbol] + self.bits(_PUFF_LEXT[symbol])
+                symbol = self.decode(distcode)
+                if symbol < 0:
+                    return symbol
+                dist = _PUFF_DISTS[symbol] + self.bits(_PUFF_DEXT[symbol])
+                if dist > self.outcnt:
+                    return -11
+                if self.outcnt + length > len(out):
+                    return 1
+                for _ in range(length):
+                    out[self.outcnt] = out[self.outcnt - dist]
+                    self.outcnt += 1
+            else:
+                return 0
+
+    def fixed(self):
+        lengths = [8] * 144 + [9] * 112 + [7] * 24 + [8] * 8
+        return self.codes(_puffConstruct(lengths), _puffConstruct([5] * 30))
+
+    def dynamic(self):
+        nlen = self.bits(5) + 257
+        ndist = self.bits(5) + 1
+        ncode = self.bits(4) + 4
+        if nlen > 286 or ndist > 30:
+            return -3
+        lengths = [0] * (286 + 30)
+        for o in _PUFF_ORDER[:ncode]:
+            lengths[o] = self.bits(3)
+        lencode = _puffConstruct(lengths[:19])
+        if lencode[2] != 0:
+            return -4
+        index = 0
+        while index < nlen + ndist:
+            symbol = self.decode(lencode)
+            if symbol < 0:
+                return symbol
+            if symbol < 16:
+                lengths[index] = symbol
+                index += 1
+                continue
+            length = 0
+            if symbol == 16:
+                if index == 0:
+                    return -5
+                length = lengths[index - 1]
+                symbol = 3 + self.bits(2)
+            elif symbol == 17:
+                symbol = 3 + self.bits(3)
+            else:
+                symbol = 11 + self.bits(7)
+            if index + symbol > nlen + ndist:
+                return -6
+            lengths[index:index + symbol] = [length] * symbol
+            index += symbol
+        lencode = _puffConstruct(lengths[:nlen])
+        err = lencode[2]
+        if err < 0 or (err > 0 and nlen - lencode[0][0] != 1):
+            return -7
+        distcode = _puffConstruct(lengths[nlen:nlen + ndist])
+        err = distcode[2]
+        if err < 0 or (err > 0 and ndist - distcode[0][0] != 1):
+            return -8
+        return self.codes(lencode, distcode)
+
+    def run(self):
+        try:
+            while True:
+                last = self.bits(1)
+                kind = self.bits(2)
+                if kind == 0:
+                    err = self.stored()
+                elif kind == 1:
+                    err = self.fixed()
+                elif kind == 2:
+                    err = self.dynamic()
+                else:
+                    err = -1
+                if err != 0 or last:
+                    break
+        except _Short:
+            err = 2
+        return err, self.outcnt
+
+
+def puff(src):
+    """Decomp_Puff (Decomp_Blast is the same engine function) as rapi.decompPuff/decompBlast
+    return it. The engine zeroes the destination length it hands to puff, so any decoded byte
+    stops puff with "output full" and the length it reports back stays 0: the result is
+    always empty, or None (the wrapper's "Decompression failure.") when puff reports bad data
+    before the first output byte. (Not zlib: zlib rejects streams puff accepts and the other
+    way round, and the result here never depends on more than the first symbols.)"""
+    code, _ = _Puff(src, 0).run()
+    return bytearray() if code >= 0 else None
+
+
+def decompPuff(data, dstSize, unused=0):
+    src, dstSize = _source(data, dstSize)
+    return _decompressed(puff(src))
+
+
+decompBlast = decompPuff
+
+
+# --- FPK (Decomp_FPK, noesis.dll 18007ada0 / 180079230) ---
+
+def fpk(src, dstSize):
+    """An LZ77 with an MSB-first flag bit stream interleaved with the byte stream: dstSize
+    bytes, zero past the decoded data. Bytes read past the end of the input are zero; the bit
+    reader stops early (with the bits so far) once the input position is at the end."""
+    n = len(src)
+    dst = bytearray(dstSize)
+    pos = bitsLeft = cur = out = 0
+
+    def byteAt(ofs):
+        return src[ofs] if ofs < n else 0
+
+    while pos < n:
+        # bits(1)
+        if bitsLeft == 0:
+            cur = src[pos]
+            pos += 1
+            bitsLeft = 8
+        flag = cur >> 7
+        cur = (cur << 1) & 0xff
+        bitsLeft -= 1
+        if flag:
+            if out < dstSize:
+                if n <= pos:
+                    return dst
+                dst[out] = src[pos]
+                pos += 1
+                out += 1
+            continue
+        # bits(1), then bits(2), each stopping at the end of the input
+        kind = 0
+        if pos < n:
+            if bitsLeft == 0:
+                cur = src[pos]
+                pos += 1
+                bitsLeft = 8
+            kind = cur >> 7
+            cur = (cur << 1) & 0xff
+            bitsLeft -= 1
+        if kind == 0:
+            v = 0
+            for _ in range(2):
+                if n <= pos:
+                    break
+                v *= 2
+                if bitsLeft == 0:
+                    cur = src[pos]
+                    pos += 1
+                    bitsLeft = 8
+                v |= cur >> 7
+                cur = (cur << 1) & 0xff
+                bitsLeft -= 1
+            count = v + 2
+            ofs = byteAt(pos) - 0x100
+            pos += 1
+        else:
+            b1 = byteAt(pos + 1)
+            ofs = ((byteAt(pos) - 0x100) << 8 | b1) >> 3
+            if b1 & 7 == 0:
+                count = byteAt(pos + 2) + 1
+                pos += 3
+            else:
+                count = (b1 & 7) + 2
+                pos += 2
+        frm = ofs + out
+        for _ in range(count):
+            if out >= dstSize:
+                break
+            if frm < 0 or frm >= out:
+                dst[out] = 0
+            else:
+                dst[out] = dst[frm]
+                frm += 1
+            out += 1
+    return dst
+
+
+def decompFPK(data, dstSize, unused=0):
+    src, dstSize = _source(data, dstSize)
+    return bytearray(fpk(src, dstSize))
+
+
+# --- LZH melt (rapi/lzh.py) / XMemLZX (rapi/lzx.py) ---
+
+def decompLZHMelt(data, dstSize, unused=0):
+    from rapi.lzh import lzhMelt
+
+    src, dstSize = _source(data, dstSize)
+    return lzhMelt(src, dstSize)
+
+
+def getLZHMeltSize(data):
+    from rapi.lzh import lzhMeltSize
+
+    return lzhMeltSize(_sizeSource(data))
+
+
+def decompXMemLZX(data, dstSize, windowBits=17, resetInterval=-1, frameSize=-1):
+    from rapi.lzx import xmemLzx
+
+    windowBits = pyarg.cint(windowBits)
+    resetInterval = pyarg.cint(resetInterval)
+    frameSize = pyarg.cint(frameSize)
+    src, dstSize = _source(data, dstSize)
+    return _decompressed(xmemLzx(src, dstSize, windowBits, resetInterval, frameSize))
