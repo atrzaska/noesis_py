@@ -349,7 +349,6 @@ def test_xmem_lzx_uncompressed_block():
 # --- PS2 VIF / Edge -------------------------------------------------------------------------
 
 
-@pytest.mark.skip(reason="not implemented in noesis_py")
 def test_unpack_ps2_vif():
     # UNPACK V4-32 (cmd 0x6c) of 2 qwords, then V3-16 (0x69) of 2 elements, padded to a word
     data = struct.pack("<HBB", 0, 2, 0x6C) + struct.pack("<8f", *range(8))
@@ -364,7 +363,6 @@ def test_unpack_ps2_vif():
     assert struct.unpack("<6h", b.data[:12]) == (1, 2, 3, 4, 5, 6)
 
 
-@pytest.mark.skip(reason="not implemented in noesis_py")
 def test_decompress_edge_indices():
     # header: unique count, base, reuse-flag bytes, bits per unique value; then reuse flags,
     # 2-bit triangle types (3 = three new vertices, 1 = shares an edge with the previous one)
@@ -381,7 +379,7 @@ def test_decompress_edge_indices():
 
 
 # --- engine decoder cases (openoesis' Rust unit tests: puff.rs, lzo.rs, fpk.rs, lzh.rs,
-# lzx.rs) ----------------------------------------------------------------------------
+# lzx.rs, ps2.rs) ----------------------------------------------------------------------------
 
 
 def test_puff_decoder_codes():
@@ -548,3 +546,23 @@ def test_xmem_lzx_frames_and_bad_block():
     with pytest.raises(RuntimeError, match="Decompression failure."):
         rapi.decompXMemLZX(bytes(4), 4, 15, 0)
 
+
+def vif_code(imm, num, cmd):
+    return struct.pack("<I", imm | num << 16 | cmd << 24)
+
+
+def test_unpack_ps2_vif_engine_cases(capsys):
+    d = vif_code(0, 0, 0x01)  # STCYCL
+    d += vif_code(0, 2, 0x6c) + bytes(range(32))  # V4-32, 2 qwords
+    d += vif_code(4, 3, 0x6a) + bytes([1, 2, 3, 4, 5, 6, 7, 8, 9, 0, 0, 0])  # V3-8, padded
+    d += vif_code(0, 0, 0x6f)  # V4-5 with num 0
+    a, b = rapi.unpackPS2VIF(d)
+    assert (bytes(a.data), a.numElems, a.elemBits) == (bytes(range(32)), 4, 32)
+    assert (bytes(b.data), b.numElems, b.elemBits) == (bytes(range(1, 10)), 3, 8)
+    assert capsys.readouterr().out == "WARNING: Unpack with 0 data size.\n"
+    assert rapi.unpackPS2VIF(vif_code(0, 0, 0x12)) == ()
+    assert capsys.readouterr().out == "WARNING: Unknown VIF: 12\n"
+    # data past the end of the buffer reads as zero
+    assert bytes(rapi.unpackPS2VIF(vif_code(0, 1, 0x6c))[0].data) == bytes(16)
+    with pytest.raises(RuntimeError, match="Failed to acquire buffer bytes"):
+        rapi.unpackPS2VIF(b"")

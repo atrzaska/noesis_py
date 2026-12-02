@@ -46,7 +46,8 @@ test                            # bin/test: pytest tests/ (args go to pytest)
   use numpy, ported from openoesis' image.rs in 32-bit float with the engine's operation order
   (results match Noesis byte for byte). `rapi/decomp.py`: inflate/deflate (zlib with the
   engine's window-bits rules), LZMA, LZ4, LZO1X, LZO2, PRS, LZNT1, LZS01, puff/blast, FPK;
-  `rapi/lzh.py` LZH melt, `rapi/lzx.py` XMemLZX (pure-Python byte loops, ~1-10 MB/s). Not
+  `rapi/lzh.py` LZH melt, `rapi/lzx.py` XMemLZX (pure-Python byte loops, ~1-10 MB/s);
+  `rapi/packed.py`: decodeNormals32/Tangents32, decodePSPVert, Edge indices, PS2 VIF. Not
   ported yet: BC6H/BC7, PVRTC/ETC/ASTC, DXT encoding, RNC/LZJag/Huffman/SegaChanSA.
 - Tests: `test` (bin/test) runs pytest on `tests/` (pytest comes from requirements.txt via
   `setup`). The API tests are ported from openoesis (`~/Documents/noesis_rs/tests`) and only use

@@ -18,6 +18,8 @@ from rapi.imageops import (imageDecodeRaw, imageDecodeDXT, imageDecodeRawPal, im
 from rapi.decomp import (decompInflate, getInflatedSize, compressDeflate, decompLZMA, decompLZ4,
     decompLZO, decompPRS, getPRSSize, decompLZNT1, getLZNT1Size, decompLZS01, decompLZO2,
     decompPuff, decompBlast, decompFPK, decompLZHMelt, getLZHMeltSize, decompXMemLZX)
+from rapi.packed import (decodeNormals32, decodeTangents32, decodePSPVert,
+    decompressEdgeIndices, unpackPS2VIF)
 from rapi.Context import Context
 _rpgctx = sys.modules["rapi.Context"]  # (rapi.Context is the class)
 import rapi.rpgbuild as _rpgbuild
@@ -113,18 +115,6 @@ def dataToFloatList(data, count, type, bigEndian, scaleBias=0):
     if type in (noesis.RPGEODATA_UBYTE, noesis.RPGEODATA_USHORT, noesis.RPGEODATA_UINT):
         out = out * np.float32(2.0) - np.float32(1.0)
     return out.astype(np.float64).tolist()
-
-def decodeNormals32(normals, stride, xBits, yBits, zBits, endianness):
-    logNotImplementedMethod('decodeNormals32', locals())
-
-def decodePSPVert(*args):
-    logNotImplementedMethod('decodePSPVert', locals())
-
-def decodeTangents32(*args):
-    logNotImplementedMethod('decodeTangents32', locals())
-
-def decompressEdgeIndices(*args):
-    logNotImplementedMethod('decompressEdgeIndices', locals())
 
 def imageDecodePVRTC(data, width, height, bitsPerPixel, decodeFlags = 0):
     # TODO: not a real decode yet: returns a 1/8-size image of the blocks' colour A (see TODO)
@@ -594,9 +584,6 @@ def setPreviewOption(key, value):
 def getPreviewOption(key, default=None):
     # noesis_py only: lets the viewer read options set by the loading plugin
     return this.previewOptions.get(key, default)
-
-def unpackPS2VIF(*args):
-    logNotImplementedMethod('unpackPS2VIF', locals())
 
 def setLastCheckedName(name):
     this.lastCheckedName = name
