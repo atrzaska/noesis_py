@@ -57,3 +57,34 @@ def test_model_materials_with_none_lists():
     assert loader.material("stlmaterial") is None
     assert loader.textureListEntry("stlmaterial") is None
     assert loader.nextPass(SimpleNamespace(nextPass="x")) is None
+
+
+def test_nopreviewtex(clean_state, tmp_path, monkeypatch):
+    """-nopreviewtex: the preview loads no textures from disk (noesis.dll 1801217a0 ORs it
+    with noTextureLoad; as openoesis' tests/test_host.py test_nopreviewtex)."""
+    import types
+
+    import inc_noesis
+    from util import textures
+    from NoesisApplication import parseOptions
+    from NoesisLoader import NoesisLoader
+    from NoesisPreviewOptions import PreviewOptions
+
+    textures.writeRGBA(str(tmp_path / "d.png"), bytes([255, 0, 0, 255]) * 4, 2, 2)
+    mesh = inc_noesis.NoeMesh([0, 1, 2], [inc_noesis.NoeVec3((0, 0, 0)), inc_noesis.NoeVec3((1, 0, 0)),
+                                          inc_noesis.NoeVec3((0, 1, 0))], "tri", "d")
+    model = inc_noesis.NoeModel([mesh])
+    # no renderer here: a found file stands for the loaded texture
+    monkeypatch.setattr(NoesisLoader, "loadFileTexture", lambda self, name, path: types.SimpleNamespace(cube=False))
+
+    def loader(options):
+        return NoesisLoader(model, options, str(tmp_path))
+
+    assert loader(PreviewOptions()).autoLoad("d.png") is not None
+    assert loader(PreviewOptions({"noTextureLoad": "1"})).autoLoad("d.png") is None
+    options, errors = parseOptions(["-nopreviewtex"])
+    assert not errors
+    clean_state.invokedOptions.update(options)
+    for opts in (PreviewOptions(), None):
+        assert loader(opts).noTextureLoad
+        assert loader(opts).autoLoad("d.png") is None

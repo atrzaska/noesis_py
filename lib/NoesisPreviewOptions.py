@@ -38,6 +38,13 @@ DEFAULT_PREVIEW_ANGLES = (0.0, 270.0, 90.0)
 preferences = {"autoLoadNonDiffuse": True, "flipHandedness": False}
 
 
+def noPreviewTex():
+    """Whether -nopreviewtex was given on the command line."""
+    import noesis
+
+    return "-nopreviewtex" in noesis.this.invokedOptions
+
+
 def canonical(name):
     """The option's canonical spelling (names compare case-insensitively), or the name as given
     for one Noesis doesn't know."""
@@ -135,6 +142,12 @@ class PreviewOptions:
     def leftHanded(self):
         """Noesis_GetLeftHandedPreference: swapHandedness or the "Flip handedness" setting."""
         return self.flag("swapHandedness") or bool(self.prefs.get("flipHandedness"))
+
+    def noTextureLoad(self):
+        """Whether the preview loads no textures from disk: noTextureLoad, or the -nopreviewtex
+        command-line option (0xe80), which the preview's texture set-up (noesis.dll 1801217a0)
+        ORs with it for 1801203b0's "don't load" argument (openoesis.previewopts)."""
+        return self.flag("noTextureLoad") or noPreviewTex()
 
     def autoLoadNonDiffuse(self):
         return self.flag("autoLoadNonDiffuse") or bool(self.prefs.get("autoLoadNonDiffuse"))

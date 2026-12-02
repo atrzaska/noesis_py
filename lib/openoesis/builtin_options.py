@@ -10,7 +10,7 @@ new module only has to be listed in MODULES.
 import importlib
 
 # modules of the openoesis package (lib/openoesis); a missing one is skipped
-MODULES = ("texexport", "exportpass", "imageopts", "fmtopts", "rpgopts", "sessionopts")
+MODULES = ("texexport", "exportpass", "imageopts", "fmtopts", "rpgopts", "sessionopts", "previewopts")
 # the note of every option of a module without its own
 DEFAULT_NOTES = {"texexport": "on export", "exportpass": "on export"}
 
