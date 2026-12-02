@@ -1,4 +1,5 @@
 """rapi.image* decoders and encoders: raw format strings, palettes, BCn, PVRTC, ETC, PICA200, ASTC."""
+import hashlib
 import struct
 
 import pytest
@@ -312,7 +313,6 @@ BC7_BLOCK = bytes.fromhex("40c0ff0f00f0ff3f00fcff1f2a4e8bd2")
 BC6H_BLOCK = bytes.fromhex("c33996c840c639c81032547698badcfe")
 
 
-@pytest.mark.skip(reason="BC6H/BC7 decoding is not implemented in noesis_py")
 def test_decode_bc7():
     out = rapi.imageDecodeDXT(BC7_BLOCK, 4, 4, noesis.FOURCC_BC7)
     assert (px(out, 0), px(out, 5), px(out, 15)) == ((0, 254, 0, 254), (254, 0, 248, 126), (218, 36, 213, 144))
@@ -320,7 +320,6 @@ def test_decode_bc7():
     assert rapi.imageDecodeDXT(bytes(16), 4, 4, noesis.FOURCC_BC7) == bytearray(64)
 
 
-@pytest.mark.skip(reason="BC6H/BC7 decoding is not implemented in noesis_py")
 def test_decode_bc6h_bc6s():
     out = rapi.imageDecodeDXT(BC6H_BLOCK, 4, 4, noesis.FOURCC_BC6H)
     assert (px(out, 0), px(out, 7), px(out, 15)) == ((127, 4, 0, 255), (10, 22, 1, 255), (0, 127, 35, 255))
@@ -328,6 +327,34 @@ def test_decode_bc6h_bc6s():
     assert (px(out, 0), px(out, 7), px(out, 15)) == ((255, 255, 0, 255), (255, 255, 203, 255), (36, 255, 255, 255))
     # reserved mode 10011: opaque black
     assert px(rapi.imageDecodeDXT(bytes([0x13]) + bytes(15), 4, 4, noesis.FOURCC_BC6H), 0) == (0, 0, 0, 255)
+
+
+def _pseudoBlocks(seed, n):
+    """n deterministic pseudo-random 16-byte blocks; for BC7 each block's mode is chosen (8: no
+    mode bit)."""
+    out = bytearray()
+    i = 0
+    while len(out) < n * 16:
+        out += hashlib.sha256(b"%s-%d" % (seed, i)).digest()
+        i += 1
+    out = out[:n * 16]
+    if seed == b"bc7":
+        for b in range(n):
+            mode = out[b * 16 + 1] % 9
+            out[b * 16] = 0 if mode == 8 else ((out[b * 16] | 1) << mode) & 0xFF
+    return bytes(out)
+
+
+@pytest.mark.parametrize("seed,fmt,digest", [
+    (b"bc7", noesis.FOURCC_BC7, "83f98c1b5d520c5f3e6d554b61a7db99458707b9b9f8b889e21a9c370ac22cbe"),
+    (b"bc6", noesis.FOURCC_BC6H, "911f7a2a01241134298023e01c2fc6a650d6a582264f300b40e60a42bada8e33"),
+    (b"bc6", noesis.FOURCC_BC6S, "90c403636b4a5a1341e0e12a7534c429ae736a21973af0720999420c8d4b1a0f"),
+])
+def test_decode_bc6_bc7_random_blocks_match_openoesis(seed, fmt, digest):
+    """4096 random blocks (every BC7 mode, valid and reserved BC6H modes) decode to the bytes
+    openoesis' Rust decoders give (SHA-256 of its 256x256 output)."""
+    out = rapi.imageDecodeDXT(_pseudoBlocks(seed, 64 * 64), 256, 256, fmt)
+    assert hashlib.sha256(bytes(out)).hexdigest() == digest
 
 
 def test_decode_dxt_partial_blocks_and_errors():

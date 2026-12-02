@@ -145,7 +145,7 @@ def _defaultImage(width, height, messages):
 
 def decodeDXT(data, width, height, fmt, normalZ=0.0, ati2Raw=False, signed=False, messages=None):
     """Noesis_ConvertDXTEx (FUN_180019a30): a BCn image to RGBA32. `fmt` is a FOURCC (DXT1-5,
-    DT1N, ATI1/ATI2) or a NOESISTEX_DXT* value. Unsupported formats (BC6H/BC7 included here)
+    DT1N, ATI1/ATI2, BC6H/BC6S/BC7: rapi/bc67.py) or a NOESISTEX_DXT* value. Unsupported formats
     and short data give an all-0xFF image and a warning, like the engine. `messages` collects
     the engine's warnings."""
     if messages is None:
@@ -191,9 +191,18 @@ def decodeDXT(data, width, height, fmt, normalZ=0.0, ati2Raw=False, signed=False
     if fmt in (FOURCC_BC6H, FOURCC_BC6S, FOURCC_BC7):
         if size < w4h4:
             messages.append("WARNING: Insufficient data provided to decode DX10.\n")
+            return _defaultImage(width, height, messages)
+        from rapi import bc67
+
+        blocks, bw, bh = _blocks(data, width, height, 16)
+        if fmt == FOURCC_BC7:
+            # DirectXTex returns c / 255 per channel; * 255 truncates back to c exactly
+            texels = bc67.decodeBC7(blocks)
         else:
-            messages.append("Unsupported DDS format: %d.\n" % (fmt - (1 << 32) if fmt & 0x80000000 else fmt))
-        return _defaultImage(width, height, messages)
+            # FUN_180018c70: each float channel as (char)clamp(v * 255, 0, 255)
+            x = bc67.decodeBC6H(blocks, fmt == FOURCC_BC6S) * F32(255)
+            texels = truncByte(np.where(~(x <= F32(255)), F32(255), np.where(x < F32(0), F32(0), x)))
+        return _toImage(texels, bw, bh, width, height)
     fmt = {NOESISTEX_DXT1: FOURCC_DXT1, NOESISTEX_DXT3: FOURCC_DXT3, NOESISTEX_DXT5: FOURCC_DXT5}.get(fmt, fmt)
     small = fmt in (FOURCC_DXT1, FOURCC_DXT1NORMAL)
     if size < (w4h4 // 2 if small else w4h4):

@@ -41,11 +41,12 @@ test                            # bin/test: pytest tests/ (args go to pytest)
   current Python; a source-built pygame lacks it (no PNG). The viewer uses it only for fonts
   (overlay text) and image files; the window is rendercanvas' glfw backend, rendering wgpu.
 - No Pillow: image decoding and pixel operations (`rapi/image.py` codecs, `rapi/imageops.py`
-  wrappers: BC1-5/DT1N, raw and palette format strings, resampling, blits, ...), `rapi/palette.py`
+  wrappers: BC1-5/DT1N, raw and palette format strings, resampling, blits, ...; `rapi/bc67.py`:
+  BC6H/BC6S/BC7, vectorised over blocks, bit-exact with openoesis' bc67.rs), `rapi/palette.py`
   (median cut: imageMedianCut, imageGetPalette, -imgmcut) and `rapi/pvr.py`
   use numpy, ported from openoesis' image.rs in 32-bit float with the engine's operation order
   (results match Noesis byte for byte). `rapi/decomp.py`: inflate/deflate (zlib with the
-  engine's window-bits rules), LZMA, LZ4, LZO1X, PRS, LZNT1, LZS01. Not ported yet: BC6H/BC7,
+  engine's window-bits rules), LZMA, LZ4, LZO1X, PRS, LZNT1, LZS01. Not ported yet:
   PVRTC/ETC/ASTC, DXT encoding, LZO2/LZH/FPK/RNC/LZX and the other decompressors.
 - Tests: `test` (bin/test) runs pytest on `tests/` (pytest comes from requirements.txt via
   `setup`). The API tests are ported from openoesis (`~/Documents/noesis_rs/tests`) and only use
