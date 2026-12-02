@@ -20,8 +20,9 @@ skips the pass) and the operations run on it in order:
 - median cut (kind 5): "Performing cut: %i colors", Image_GetMedianCut (18002b940) with
   stride 4 and alpha; nothing for a count below 1.
 The texture then holds the result as RGBA32 with mipCount 0 and NTEXFLAG_CUBEMAP cleared (its
-HDR and palette data stay, as in the engine). With -texexsel only the selected model's textures
-(the first, as openoesis.texexport) are processed.
+HDR and palette data stay, as in the engine; palette indices given for another size are mapped
+again from the pixels when a writer asks for them, openoesis.imageopts). With -texexsel only
+the selected model's textures (the first, as openoesis.texexport) are processed.
 
 Image conversions go through the same pass in the engine (the loaded image is a texture list
 written by the image type's writer, 180050460), so exporter.exportTextures runs processTextures
@@ -40,7 +41,7 @@ doesn't follow -imgbicubic (Noesis_ResampleImageBilinear does, for every caller)
 import numpy as np
 
 import rapi
-from openoesis import previewopts
+from openoesis import imageopts, previewopts
 from util import textures as tex
 
 # kind of each operation (the handler's first word), in the order Noesis lists the options
@@ -136,6 +137,9 @@ def processTexture(texture, ops, bicubic, log):
             cut = medianCut(rgba, w, h, n[0])
             if cut is not None:
                 rgba = cut
+    # a palette's indices stay for the size they were given for (imageopts.texPaletteIndices)
+    if (w, h) != (texture.width, texture.height) and not hasattr(texture, imageopts.PALETTE_SIZE_ATTR):
+        setattr(texture, imageopts.PALETTE_SIZE_ATTR, (int(texture.width), int(texture.height)))
     texture.width, texture.height = w, h
     texture.pixelData = bytes(rgba)
     texture.pixelType = NOESISTEX_RGBA32
