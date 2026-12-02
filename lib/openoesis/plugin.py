@@ -22,8 +22,13 @@ python/openoesis/plugin.py for the full API.
   texPaletteIndices(tex, minColors), as Noesis_GetTexPalRgba / Noesis_GetTexPalIndicesRgba:
   the palette a NoeTexture carries (setPaletteData) with -paltransindex / -paltranscolor
   applied, and its 8-bit indices.
-Not here (openoesis-only): the native codecs (pngDecode, fbxParse, ...), ddsAti2NoNormalize,
-pngTransIndex.
+- Image decoders (util/imagecodecs, numpy ports of openoesis' Rust ones, the same pixels):
+  pngDecode(data, transIndex=-1), jpegDecode(data), gifDecode(data, noAlpha) -> (width, height,
+  [(rgba, delay), ...]) raise RuntimeError on bad data; bmpDecode(data), tgaDecode(data) return
+  None for headers the engine rejects. pngTransIndex(): setPreviewOption("pngtransindex"), None
+  when off.
+Not here (openoesis-only): the other native codecs (jpegEncode, gifEncode, icoDecode,
+fbxParse, ...), ddsAti2NoNormalize.
 """
 from openoesis.anim import FrameMatAnim, KeyFramedAnim, Skeleton
 from openoesis.model import engineMaterial as defaultMaterial
@@ -33,7 +38,7 @@ from openoesis.sidecar import MaterialDecoder, MaterialEncoder, applyMaterialSid
 __all__ = ["meshArrays", "setKeyArrays", "keyArrays", "defaultMaterial", "Skeleton", "KeyFramedAnim", "FrameMatAnim",
            "MaterialEncoder", "MaterialDecoder", "materialSidecar", "applyMaterialSidecar", "reportUnrepresented",
            "reportLosses", "leftHandedPreference", "builtinOption", "getTextureBeingWritten", "texPaletteRgba",
-           "texPaletteIndices"]
+           "texPaletteIndices", "pngDecode", "jpegDecode", "gifDecode", "bmpDecode", "tgaDecode", "pngTransIndex"]
 
 
 def reportUnrepresented(feature, count=1, unit="materials"):
@@ -101,3 +106,51 @@ def texPaletteIndices(tex, minColors=0):
     from openoesis import imageopts
 
     return imageopts.texPaletteIndices(tex, minColors)
+
+
+def _codec(name):
+    import importlib
+    return importlib.import_module("util.imagecodecs." + name)
+
+
+def pngTransIndex():
+    """setPreviewOption("pngtransindex"): the palette index decoded as transparent, None when
+    off (any call turns it on, so "-1" matches no index)."""
+    import rapi
+    from NoesisPreviewOptions import canonical
+    if not any(canonical(k) == "pngtransindex" for k in getattr(rapi.this, "previewOptions", {})):
+        return None
+    from util import textures
+    return textures.pngTransIndex()
+
+
+def _raising(decode, *args):
+    try:
+        return decode(*args)
+    except (ValueError, IndexError, KeyError) as e:
+        raise RuntimeError(str(e))
+
+
+def pngDecode(data, transIndex=-1):
+    """(width, height, RGBA32 bytearray) of PNG data; RuntimeError when it can't be read."""
+    return _raising(_codec("png").decode, data, transIndex)
+
+
+def jpegDecode(data):
+    """(width, height, RGBA32 bytearray) of JPEG data; RuntimeError when it can't be read."""
+    return _raising(_codec("jpeg").decode, data)
+
+
+def gifDecode(data, noAlpha=False):
+    """(screen width, screen height, [(RGBA32 bytearray, delay in centiseconds), ...])."""
+    return _raising(_codec("gif").decode, data, noAlpha)
+
+
+def bmpDecode(data):
+    """(width, height, RGBA32 bytearray) of a BMP, None for sizes the engine can't hold."""
+    return _codec("bmp").decode(data)
+
+
+def tgaDecode(data):
+    """(width, height, RGBA32 bytearray) of a TGA, None for headers the engine rejects."""
+    return _codec("tga").decode(data)

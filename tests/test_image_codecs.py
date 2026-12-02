@@ -452,3 +452,24 @@ def test_builtin_writers_read_back(tmp_path, ext):
     t = textures.loadFile(path)
     assert (t.width, t.height) == (4, 4) and bytes(t.pixelData) == rgba
 
+
+def test_openoesis_plugin_decoders():
+    """openoesis' plugin.pngDecode / jpegDecode / gifDecode / bmpDecode / tgaDecode, for
+    plugins written for openoesis."""
+    from openoesis import plugin
+    data = textures.encodePNG(bytes([1, 2, 3, 4]), 1, 1)
+    assert plugin.pngDecode(data) == (1, 1, bytearray([1, 2, 3, 4]))
+    with pytest.raises(RuntimeError):
+        plugin.pngDecode(b"\x89PNG\r\n\x1a\n" + bytes(30))
+    with pytest.raises(RuntimeError):
+        plugin.jpegDecode(b"\xff\xd8\xff\xe0" + bytes(20))
+    assert plugin.jpegDecode(fixture("grey.jpg"))[:2] == (16, 16)
+    assert [d for _, d in plugin.gifDecode(fixture("anim.gif"), False)[2]] == [20, 30]
+    assert plugin.bmpDecode(bmp_(1, -1, 24, bytes(4))) is None
+    assert plugin.tgaDecode(tga_(2, 1, 1, 32, bytes([1, 2, 3, 4]))) == (1, 1, bytearray([3, 2, 1, 4]))
+    assert plugin.pngTransIndex() is None
+    try:
+        rapi.setPreviewOption("pngTransIndex", "-1")
+        assert plugin.pngTransIndex() == -1
+    finally:
+        rapi.this.previewOptions.pop("pngTransIndex", None)
