@@ -16,8 +16,9 @@ On a screenshot you can see a PMX model loaded with `fmt_MikuMikuDance_pmx.py` n
 - direnv
 - a GPU with Metal, Vulkan or Direct3D 12 for the preview (wgpu)
 
-`setup` installs the Python packages (requirements.txt) into `pip/`: numpy, bitstring,
-pygame-ce (fonts and image files), wgpu, rendercanvas and glfw (the preview).
+`setup` installs the Python packages (requirements.txt) into `pip/`: numpy, bitstring, wgpu,
+rendercanvas and glfw (the preview). Image files (PNG, JPEG, BMP, TGA, GIF, DDS) are decoded and
+the preview's text is rendered in Python and numpy, with the fonts bundled in `lib/fonts`.
 
 # Installation
 
@@ -216,5 +217,9 @@ Loading of the models is currently very slow due to fact that each buffer value 
 `inc_noesis.py` rights belong to Rich Whitehouse.
 
 `lib/plugins` plugin rights belong to original authors.
+
+`lib/fonts` holds the fonts the preview's overlays use (egui's defaults, as openoesis-gui):
+Ubuntu-Light (Ubuntu Font Licence 1.0, `lib/fonts/UFL.txt`) and Hack (MIT / Bitstream Vera
+licence, `lib/fonts/Hack-Regular.txt`).
 
 Rest of the code is MIT

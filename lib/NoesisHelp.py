@@ -1,6 +1,8 @@
 """The viewer's help icon: a "?" ring in the top-right corner of the preview that lists the
 controls while the mouse is over it (shown right away, as openoesis-gui's)."""
-from NoesisOverlay import Image, Text
+import numpy as np
+
+from NoesisOverlay import Image, Text, face
 
 #: (keys, what they do), in the order the help lists them
 KEYBINDS = [
@@ -63,11 +65,9 @@ class HelpIcon:
         self._icons = {}
 
     def fonts(self):
+        """The "?" (egui proportional 15) and the panel's text (egui's body size, 12.5)."""
         if self._fonts is None:
-            import pygame
-            pygame.font.init()
-            self._fonts = (pygame.font.Font(None, 22 * self.scale), pygame.font.Font(None, 17 * self.scale))
-            self._fonts[1].set_bold(False)
+            self._fonts = (face(False, 15, self.scale), face(False, 12.5, self.scale))
         return self._fonts
 
     def rect(self, size):
@@ -94,17 +94,10 @@ class HelpIcon:
         """The ring (a faint fill while hovered), antialiased, with a 2 pixel margin."""
         key = ("help icon", self.scale, hovered)
         if self._icons.get(key) is None:
-            import pygame
             s = self.SIZE * self.scale
             side = s + 4
-            surf = pygame.Surface((side, side), pygame.SRCALPHA)
-            c = side / 2.0
-            r = s / 2.0
-            if hovered:
-                pygame.draw.circle(surf, (255, 255, 255, 30), (c, c), r)
-            width = max(1, int(round(1.5 * self.scale)))
-            pygame.draw.aacircle(surf, (220, 220, 220, 255), (c, c), r + width / 2.0, width)
-            self._icons[key] = Image(key, pygame.image.tobytes(surf, "RGBA"), side, side)
+            rgba = ringImage(side, s / 2.0, 1.5 * self.scale, (220, 220, 220), (255, 255, 255, 30) if hovered else None)
+            self._icons[key] = Image(key, rgba, side, side)
         return self._icons[key]
 
     def drawIcon(self, layer, size, hovered):
@@ -137,3 +130,26 @@ class HelpIcon:
         for n in notes:
             layer.image(n, left + pad, y)
             y += lineH
+
+
+def ringImage(side, radius, width, colour, fill=None, samples=4):
+    """RGBA bytes (side x side, not premultiplied) of a ring of `width` pixels centred on
+    `radius` around the image centre, in `colour` (r, g, b), over an optional disc of
+    radius `radius` in `fill` (r, g, b, a); anti-aliased with samples x samples per pixel."""
+    offsets = (np.arange(samples) + 0.5) / samples
+    pos = (np.arange(side)[:, None] + offsets[None, :]).reshape(-1) - side / 2.0
+    d = np.hypot(pos[:, None], pos[None, :]).reshape(side, samples, side, samples)
+    ring = (np.abs(d - radius) <= width / 2.0).mean(axis=(1, 3))
+    rgb = np.empty((side, side, 3), np.float64)
+    rgb[:] = colour
+    alpha = ring
+    if fill is not None:
+        disc = (d <= radius).mean(axis=(1, 3)) * (fill[3] / 255.0)
+        alpha = ring + disc * (1.0 - ring)
+        safe = np.where(alpha > 0, alpha, 1.0)
+        rgb = (np.array(colour, np.float64) * ring[..., None]
+               + np.array(fill[:3], np.float64) * (disc * (1.0 - ring))[..., None]) / safe[..., None]
+    out = np.empty((side, side, 4), np.uint8)
+    out[..., :3] = np.clip(rgb + 0.5, 0, 255).astype(np.uint8)
+    out[..., 3] = np.clip(alpha * 255.0 + 0.5, 0, 255).astype(np.uint8)
+    return out.tobytes()

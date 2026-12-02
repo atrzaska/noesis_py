@@ -1,10 +1,12 @@
 """The preview's text overlays, as openoesis-gui's (crates/openoesis-app/src/app.rs): the key
 feedback in the top-left corner (paint_flash) and the newest log lines in the bottom-left
-corner (paint_recent_log), plus the text drawing they share with the help icon (pygame fonts
-rendered to images, drawn by NoesisRenderer.present as textured quads over the preview).
+corner (paint_recent_log), plus the text drawing they share with the help icon (egui's fonts
+rendered to images by util/ttf.py, drawn by NoesisRenderer.present as textured quads over the
+preview).
 
-The pure logic (RecentLog, Flash, wrapLine) has no GPU or pygame dependency; times are
-time.monotonic() seconds."""
+The pure logic (RecentLog, Flash, wrapLine) has no GPU dependency; times are time.monotonic()
+seconds."""
+import math
 import sys
 import time
 
@@ -94,7 +96,7 @@ class Flash:
 def wrapLine(text, width):
     """`text` in rows of at most `width` characters (a monospaced font), breaking after the
     last space that fits, else mid-word. Tabs become spaces, other control characters are
-    dropped (pygame can't render them)."""
+    dropped."""
     text = "".join(c for c in text.replace("\t", "    ") if c >= " ")
     width = max(int(width), 1)
     rows = []
@@ -174,24 +176,32 @@ class Layer:
                            (1.0, 1.0, 1.0, alpha), image))
 
 
+def eguiSize(points, scale):
+    """A font size in pixels as egui rounds it (scale_in_pixels.round(): halves away from 0)."""
+    return int(math.floor(points * scale + 0.5))
+
+
+def face(monospace, points, scale=1):
+    """The font openoesis-gui draws with (egui's Ubuntu-Light, or Hack for monospace) at
+    `points` egui points."""
+    from util import ttf
+    return ttf.Face(ttf.MONOSPACE if monospace else ttf.PROPORTIONAL, eguiSize(points, scale))
+
+
 class Text:
-    """Text rendered with pygame fonts into Images; renders are cached."""
+    """Text rendered with util/ttf.py Faces into Images; renders are cached."""
 
     def __init__(self):
         self._cache = {}
 
     def render(self, font, string, colour, bold=False):
-        """The Image of `string`."""
-        import pygame
+        """The Image of `string` in the Face `font`."""
         key = ("text", id(font), string, colour, bold)
         if key not in self._cache:
             if len(self._cache) > 512:
                 self._cache.clear()
-            font.set_bold(bold)
-            surf = font.render(string, True, colour)
-            font.set_bold(False)
-            w, h = surf.get_size()
-            self._cache[key] = Image(key, pygame.image.tobytes(surf, "RGBA"), w, h)
+            w, h, rgba = font.render(string, colour, bold)
+            self._cache[key] = Image(key, rgba, w, h)
         return self._cache[key]
 
 
@@ -199,8 +209,6 @@ class Overlays:
     """Draws the flash message (top-left: white, 16 px proportional, on a black box at 140/255
     alpha) and the recent log lines (bottom-left: 12 px monospace, errors red), each fading
     out. Sizes in window pixels times `scale`."""
-
-    MONOSPACE = "menlo,dejavusansmono,consolas,couriernew,monospace"
 
     def __init__(self, scale=1, flash=None, recent=None):
         self.scale = scale
@@ -213,11 +221,7 @@ class Overlays:
 
     def fonts(self):
         if self._fonts is None:
-            import pygame
-            pygame.font.init()
-            mono = pygame.font.match_font(self.MONOSPACE)
-            # pygame's default font at 22 is about egui's 16 px proportional
-            self._fonts = (pygame.font.Font(None, 22 * self.scale), pygame.font.Font(mono, 12 * self.scale))
+            self._fonts = (face(False, 16, self.scale), face(True, 12, self.scale))
         return self._fonts
 
     def draw(self, layer, size, at=None):
@@ -241,8 +245,8 @@ class Overlays:
     def drawLog(self, layer, size, lines):
         s = self.scale
         font = self.fonts()[1]
-        charW = max(font.size("M")[0], 1)
-        rowH = font.get_linesize()
+        charW = max(int(math.ceil(font.width("M"))), 1)
+        rowH = font.lineHeight
         y = size[1] - 12 * s
         x = 16 * s
         for text, error, alpha in reversed(lines):
@@ -250,7 +254,7 @@ class Overlays:
             rows = wrapLine(text, (size[0] - 48 * s) // charW)
             height = rowH * len(rows)
             y -= height + 4 * s
-            width = max(font.size(r)[0] for r in rows)
+            width = max(font.textSize(r)[0] for r in rows)
             layer.rect(x - 6 * s, y - 2 * s, x + width + 6 * s, y + height + 2 * s, (0.0, 0.0, 0.0, 140 / 255.0 * alpha))
             for i, row in enumerate(rows):
                 if row:

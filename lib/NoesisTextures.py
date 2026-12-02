@@ -5,14 +5,14 @@ import os
 
 # extensions the engine's texture search strips before trying the image types' (18002b190)
 STRIPPED = (".png", ".tga", ".dds", ".gim", ".bmp", ".jpg")
-# what pygame-ce reads itself
-PYGAME_EXTENSIONS = (".png", ".tga", ".bmp", ".jpg", ".jpeg", ".gif")
+# what the built-in readers (util/textures.py) read
+BUILTIN_EXTENSIONS = (".png", ".tga", ".bmp", ".jpg", ".jpeg", ".gif")
 
 
 def imageExtensions(handlers=()):
-    """The extensions the viewer can read textures from: pygame's, then those of the plugins'
-    loadRGBA handlers (noesis.plugins), in registration order."""
-    exts = list(PYGAME_EXTENSIONS)
+    """The extensions the viewer can read textures from: the built-in readers', then those of
+    the plugins' loadRGBA handlers (noesis.plugins), in registration order."""
+    exts = list(BUILTIN_EXTENSIONS)
     for h in handlers:
         if getattr(h, "loadRGBA", None):
             for e in str(h.format).split(";"):
@@ -45,7 +45,7 @@ def previewAttempt(name, folder, directory, extensions):
     return None
 
 
-def findPreviewTexture(name, directory, extensions=PYGAME_EXTENSIONS, texturePath="", onlyRelative=False):
+def findPreviewTexture(name, directory, extensions=BUILTIN_EXTENSIONS, texturePath="", onlyRelative=False):
     """Where the preview's texture auto-load finds `name`, or None: with "Only relative preview
     textures" (`onlyRelative`) a try in the input file's folder with the whole (relative) name;
     then one in each folder of "Force texture path" (`texturePath`, ';'-separated); then,

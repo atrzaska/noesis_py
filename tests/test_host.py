@@ -124,7 +124,9 @@ def test_save_and_load_image(image_plugins, tmp_path, ext):
     assert noesis.saveImageRGBA(path, tex)
     back = noesis.loadImageRGBA(path)
     assert (back.width, back.height) == (2, 2)
-    assert bytes(rapi.imageGetTexRGBA(back)) == RGBA
+    # the engine's BMP reader ignores the fourth byte of 32-bit pixels: alpha is 255
+    expect = bytes(255 if ext == ".bmp" and i % 4 == 3 else b for i, b in enumerate(RGBA))
+    assert bytes(rapi.imageGetTexRGBA(back)) == expect
 
 
 def test_png_writer_layout():
