@@ -45,6 +45,9 @@ from rapi.host import (getInputName, getOutputName, getLastCheckedName, checkFil
     getInternalViewData, setInternalViewData)
 from rapi.bones import (multiplyBones, createBoneMap, getFlatWeights)
 from rapi.anim import (mergeKeyFramedFloats, createProceduralAnim)
+from rapi.elfloader import (elfLoaderInit, elfLoaderFree, elfLoaderLoadData, elfLoaderLoadPath,
+    elfLoaderSymbolCount, elfLoaderSymbolInfo, elfLoaderSectionCount, elfLoaderSectionInfo,
+    elfLoaderResetLoadedSectionSize, elfLoaderReadMemory)
 from util import logNotImplementedMethod, notImplemented
 
 imageTransformTangentSpaceNormals = notImplemented("rapi.imageTransformTangentSpaceNormals",
