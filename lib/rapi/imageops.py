@@ -8,7 +8,7 @@ import zlib
 import numpy as np
 
 from noesis import pyarg
-from rapi import image, palette, tiling, dxtencode
+from rapi import image, palette, tiling, dxtencode, filters
 
 F32 = np.float32
 
@@ -303,6 +303,33 @@ def imagePS2WriteAndReadback32(data, writeWidth, writeHeight, width, height, bpp
     writeWidth, writeHeight = pyarg.cint(writeWidth), pyarg.cint(writeHeight)
     src, width, height, bpp = _console(data, width, height, bpp)
     return _out(tiling.ps2WriteAndReadback32(src, writeWidth, writeHeight, width, height, bpp))
+
+
+# --- filters (rapi/filters.py) ---
+
+def imageGaussianBlur(data, width, height, sigma):
+    """Separable Gaussian blur of an RGBA32 image (negative sigma sharpens)."""
+    width, height = pyarg.cint(width), pyarg.cint(height)
+    sigma = pyarg.f32(pyarg.double(sigma))
+    src = _get(data)
+    if src is None or width < 0 or height < 0 or len(src) < width * height * 4:
+        _fail("Unacceptable array size.")
+    return filters.gaussianBlur(src, width, height, sigma)
+
+
+def imageNormalMapFromHeightMap(data, width, height, heightScale, texelScale, flags=0):
+    """RGBA32 normal map of an RGBA32 height map (the average of RGB); heightScale < 0
+    inverts, flags & 0xf is the number of sample rings."""
+    width, height, flags = pyarg.cint(width), pyarg.cint(height), pyarg.cint(flags)
+    heightScale = pyarg.f32(pyarg.double(heightScale))
+    texelScale = pyarg.f32(pyarg.double(texelScale))
+    src = _get(data)
+    if src is None or len(src) < width * height * 4:
+        _fail("Unacceptable array size.")
+    out = filters.normalMapFromHeightMap(src, width, height, heightScale, texelScale, flags & 0xFFFFFFFF)
+    if out is None:
+        _fail("Error making normal map image.")
+    return out
 
 
 # --- resampling (the engine's shared bilinear/bicubic resampler 14004c5f0; Box and Nearest

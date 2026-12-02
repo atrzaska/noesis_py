@@ -17,7 +17,8 @@ from rapi.imageops import (imageDecodeRaw, imageDecodeDXT, imageDecodeRawPal, im
     imageInterpolatedSample, imageKernelProcess, imageGetTexRGBAFloat,
     imageEncodeDXT, imageDXTRemoveFlatFractionBlocks, imageUntile360DXT, imageUntile360Raw,
     imageFromMortonOrder, imageToMortonOrder, imageUntwiddlePSP, imageTwiddlePSP,
-    imageUntwiddlePS2, imageTwiddlePS2, imagePS2WriteAndReadback32)
+    imageUntwiddlePS2, imageTwiddlePS2, imagePS2WriteAndReadback32, imageGaussianBlur,
+    imageNormalMapFromHeightMap)
 from rapi.decomp import (decompInflate, getInflatedSize, compressDeflate, decompLZMA, decompLZ4,
     decompLZO, decompPRS, getPRSSize, decompLZNT1, getLZNT1Size, decompLZS01)
 from rapi.Context import Context
@@ -152,12 +153,6 @@ def getLZHMeltSize(*args):
 def imageDecodePVRTC(data, width, height, bitsPerPixel, decodeFlags = 0):
     # TODO: not a real decode yet: returns a 1/8-size image of the blocks' colour A (see TODO)
     return pvr.decode(data, width, height, bitsPerPixel)
-
-def imageGaussianBlur(data, width, height, unk_2_0):
-    logNotImplementedMethod('imageGaussianBlur', locals())
-
-def imageNormalMapFromHeightMap(data, width, height, unk_2_0, unk_1_0):
-    logNotImplementedMethod('imageNormalMapFromHeightMap', locals())
 
 # --- rpgeo contexts (rapi/Context.py; construction rapi/rpgbuild.py, passes rapi/rpgeo.py) ---
 
