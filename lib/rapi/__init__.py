@@ -32,7 +32,8 @@ import rapi.rpgeo
 from rapi.crypto import decryptAES, encryptAES
 from rapi.audio import decodeADPCMBlock, decodeXboxADPCMBlock
 from rapi.splines import splineToMeshBuffers
-from rapi.mathfn import swapEndianArray, beckmannToBlinnPhong, blinnPhongToBeckmann
+from rapi.mathfn import (swapEndianArray, beckmannToBlinnPhong, blinnPhongToBeckmann,
+    scaleAndBiasPackedFloats, tangentMatricesToTan4)
 from rapi.host import (getInputName, getOutputName, getLastCheckedName, checkFileExt,
     getLocalFileName, getExtensionlessName, getDirForFilePath, checkFileExists, loadIntoByteArray,
     loadPairedFile, loadPairedFileOptional, loadPairedFileGetPath, lastCheckedPartialChecksum,
