@@ -458,7 +458,7 @@ class NoesisLoader:
 
     def loadFileTexture(self, name, path):
         """A texture file: by a plugin image handler for its extension (loadRGBA), else the
-        built-in readers (pygame's, DDS)."""
+        built-in readers (util/textures.py)."""
         ext = os.path.splitext(path)[1].lower()
         with open(path, "rb") as f:
             data = f.read()
@@ -476,22 +476,15 @@ class NoesisLoader:
             if ok and textures:
                 textures[0].name = name
                 return self.loadNoeTexture(textures[0])
-        if ext not in NoesisTextures.PYGAME_EXTENSIONS:
-            # the image types Noesis reads natively beyond pygame's (DDS, cube maps too)
-            from util import textures
-            texture = textures.builtinRead(data, ext)
-            if texture is None:
-                return None
-            texture.name = name
-            return self.loadNoeTexture(texture)
-        import pygame
-        try:
-            surf = pygame.image.load(path)
-        except pygame.error as e:
-            print('Failed to load %s: %s' % (path, e))
+        # the image types Noesis reads natively (PNG, JPEG, BMP, TGA, GIF; DDS, cube maps too)
+        from util import textures
+        texture = textures.builtinRead(data, ext)
+        if texture is None:
+            if ext in NoesisTextures.BUILTIN_EXTENSIONS:
+                print('Failed to load %s' % path)
             return None
-        width, height = surf.get_size()
-        return self.loadTextureFromData(name, pygame.image.tobytes(surf, 'RGBA'), width, height, "rgba")
+        texture.name = name
+        return self.loadNoeTexture(texture)
 
     def loadNoeTexture(self, texture):
         name = texture.name

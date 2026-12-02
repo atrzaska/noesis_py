@@ -1,11 +1,11 @@
 """Texture loading and saving, as Noesis does it: through the registered image handlers
 (loadRGBA / writeRGBA) first, then the image types Noesis reads and writes natively.
 
-Built in here: reading PNG, JPEG, BMP, TGA and GIF (with pygame, already a dependency) and DDS
-(DXT1/3/5, ATI1/2 and uncompressed, cube maps); writing PNG, TGA, BMP and DDS (RGBA32), and with
--pngpal a texture's palette as an 8-bit paletted PNG (encodePNGIndexed).
+Built in here: reading PNG, JPEG, BMP, TGA and GIF (util/imagecodecs: ports of openoesis' PNG,
+JPEG, BMP, TGA and GIF Image handlers, their type checks included; a GIF gives its first frame)
+and DDS (DXT1/3/5, ATI1/2 and uncompressed, cube maps); writing PNG, TGA, BMP and DDS (RGBA32),
+and with -pngpal a texture's palette as an 8-bit paletted PNG (encodePNGIndexed).
 Everything ends up as NoeTexture (ported from openoesis' textures.py)."""
-import io
 import os
 import struct
 import zlib
@@ -68,21 +68,44 @@ def builtinRead(data, ext):
     try:
         if ext == ".dds" or bytes(data[:4]) == b"DDS ":
             return readDDS(data)
-        return _readPygame(data, ext)
+        image = decodeImage(data, ext)
     except Exception:
         return None
-
-
-def _readPygame(data, ext):
+    if image is None:
+        return None
     import inc_noesis
+    width, height, rgba = image
+    return inc_noesis.NoeTexture("", width, height, rgba, _noesis().NOESISTEX_RGBA32)
 
-    os.environ.setdefault("PYGAME_HIDE_SUPPORT_PROMPT", "1")
-    import pygame
 
-    surf = pygame.image.load(io.BytesIO(bytes(data)), "x" + ext)
-    w, h = surf.get_size()
-    rgba = pygame.image.tobytes(surf, "RGBA")
-    return inc_noesis.NoeTexture("", w, h, bytearray(rgba), _noesis().NOESISTEX_RGBA32)
+def pngTransIndex():
+    """setPreviewOption("pngtransindex"): the palette index the PNG reader makes transparent,
+    -1 when off (any call turns it on, so "-1" matches none)."""
+    import rapi
+    from NoesisPreviewOptions import canonical, strtol
+    for key, value in getattr(rapi.this, "previewOptions", {}).items():
+        if canonical(key) == "pngtransindex":
+            return strtol(value)
+    return -1
+
+
+def decodeImage(data, ext):
+    """(width, height, RGBA32 bytearray) of a PNG, JPEG, BMP, TGA or GIF (its first frame) that
+    the type's handler accepts, else None."""
+    from util.imagecodecs import bmp, gif, jpeg, png, tga
+
+    if ext == ".png":
+        return png.decode(data, pngTransIndex()) if png.checkType(data) else None
+    if ext in (".jpg", ".jpeg"):
+        return jpeg.decode(data) if jpeg.checkType(data) else None
+    if ext == ".bmp":
+        return bmp.decode(data) if bmp.checkType(data) else None
+    if ext == ".tga":
+        return tga.decode(data) if tga.checkType(data) else None
+    if ext == ".gif" and gif.checkType(data):
+        width, height, frames = gif.decode(data)
+        return (width, height, frames[0][0]) if frames else None
+    return None
 
 
 DDSD_MIPMAPCOUNT = 0x20000
