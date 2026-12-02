@@ -3,10 +3,10 @@ list):
 
 - noesis: 267 official functions, 0 stubs; 37 missing, all hardware/UI ones (usb*, com*,
   desktopCap*, VR menu, debugger, jaguar*Disassemble) and saveImageFromTexture.
-- rapi: 318 official functions, 26 stubs, 75 missing. The stubs are console data decoders
-  (decodePSPVert, unpackPS2VIF, decompressEdgeIndices, decodeNormals32, decodeTangents32),
-  createProceduralAnim, some image functions (DXT encoding, palettes, morton order, 360/PS2/PSP
-  (un)tiling, blur, normal maps) and decompressors (Puff, Blast, FPK, LZO2, LZHMelt, XMemLZX).
+- rapi: 318 official functions, 12 stubs, 73 missing. The stubs are console data decoders
+  (decodePSPVert, unpackPS2VIF, decompressEdgeIndices, decodeNormals32, decodeTangents32) and
+  decompressors (Puff, Blast, FPK, LZO2, LZHMelt, XMemLZX). imageEncodeDXT does BC1-BC5 only
+  (BC6H/BC7 raise "DXT encoding error.", as in openoesis).
   Missing: ASTC/ETC/PICA200 codecs, console tile/tiling helpers, ELF loader,
   LZJag/SegaChanSA/RNC/Huffman, scaleAndBiasPackedFloats, tangentMatricesToTan4.
 - rpgeo (rapi/Context.py, rpgbuild.py, rpgeo.py) follows openoesis, and with it openoesis'
