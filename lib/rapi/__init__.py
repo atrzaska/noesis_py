@@ -7,6 +7,7 @@ import noesis
 import inc_noesis
 import rapi.pvr
 import rapi.image
+from rapi.etc import imageDecodeETC, imageDecodePICA200ETC1
 from rapi.imageops import (imageDecodeRaw, imageDecodeDXT, imageDecodeRawPal, imageApplyPalette,
     imageMedianCut, imageGetPalette,
     imageEncodeRaw, imageFlipRGBA32, imageResample, imageResampleBox, imageResampleNearest,

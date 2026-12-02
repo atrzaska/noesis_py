@@ -49,7 +49,8 @@ test                            # bin/test: pytest tests/ (args go to pytest)
   BC1-5: the engine's stb_dxt, all blocks at once; imageDXTRemoveFlatFractionBlocks),
   `rapi/tiling.py` (Xbox 360 untiling, Morton order, PSP and PS2 (un)twiddling through a
   simulated GS memory, as index arrays), `rapi/filters.py` (imageGaussianBlur,
-  imageNormalMapFromHeightMap) and `rapi/pvr.py`
+  imageNormalMapFromHeightMap), `rapi/etc.py` (ETC1/ETC2/EAC, PICA200 ETC1(A4), vectorised over
+  blocks) and `rapi/pvr.py`
   use numpy, ported from openoesis' image.rs / image_codecs in 32-bit float with the engine's
   operation order (results match openoesis byte for byte; `tests/test_image_openoesis_match.py`
   pins openoesis' output). `rapi/decomp.py`: inflate/deflate (zlib with the engine's
@@ -58,7 +59,7 @@ test                            # bin/test: pytest tests/ (args go to pytest)
   `rapi/rnc.py` RNC, `rapi/huffman.py` canonical Huffman (pure-Python byte loops, ~1-10 MB/s;
   the Sega compressor's brute-force match search ~100 KB/s);
   `rapi/packed.py`: decodeNormals32/Tangents32, decodePSPVert, Edge indices, PS2 VIF. Not
-  ported yet: BC6H/BC7 encoding (openoesis has none either), PVRTC/ETC/ASTC.
+  ported yet: BC6H/BC7 encoding (openoesis has none either), PVRTC/ASTC.
 - Tests: `test` (bin/test) runs pytest on `tests/` (pytest comes from requirements.txt via
   `setup`). The API tests are ported from openoesis (`~/Documents/noesis_rs/tests`) and only use
   `noesis`/`rapi`/`inc_noesis`; `tests/test_noetests.py` holds values captured from real Noesis —
