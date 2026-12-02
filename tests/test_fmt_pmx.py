@@ -132,3 +132,68 @@ def test_read_morphs(handler, tmp_path, capsys):
                                  {(1, 0, 0): (0, 0.25, -0.5), (0, 1, 0): (1, 0, 0)}, {}]
     assert [tuple(n) for n in mdl.meshes[0].morphList[0].normals] == [tuple(n) for n in mdl.meshes[0].normals]
     assert tuple(mdl.modelMats.matList[0].specularColor) == pytest.approx((0.1, 0.2, 0.3, 7))
+
+
+# left mesh: frame 0 moves vertex 1 up and towards +Z, frame 1 nothing; right mesh: frame 0
+# nothing, frame 1 moves vertex 3 along X
+FRAMES = (([(0, 0, 0), (0, 0.5, 0.25), (0, 0, 0), (0, 0, 0)], [(0, 0, 0)] * 4),
+          ([(0, 0, 0)] * 4, [(0, 0, 0), (0, 0, 0), (0, 0, 0), (1.5, 0, 0)]))
+OFFSETS = [{(1, 0, 0): (0, 0.5, 0.25)}, {(3, 1, 0): (1.5, 0, 0)}]
+
+
+def morphModel(names):
+    mdl = model(FRAMES)
+    if names is not None:
+        for mesh in mdl.meshes:
+            mesh.pmxMorphNames = list(names)
+    return mdl
+
+
+def test_write_morphs(handler, tmp_path):
+    out = tmp_path / "morph.pmx"
+    write(morphModel(["vrc.v_aa", "Fcl_EYE_Close_R"]), out)
+    mdl = read(out, "-pmxmorphs")
+    assert mdl.meshes[0].pmxMorphNames == ["あ", "ウィンク右"]
+    # the file holds Z negated (MMD's left-handed space); read back it is negated again
+    assert frameOffsets(mdl) == OFFSETS
+    mats = dict((m.name, m) for m in mdl.modelMats.matList)
+    assert tuple(mats["m_right"].specularColor) == (0.5, 0.5, 0.75, 13.0)
+    # without -pmxmorphs the model reads as before
+    assert [len(m.morphList) for m in read(out).meshes] == [0, 0]
+
+
+def test_write_morphs_names(handler, tmp_path):
+    out = tmp_path / "morph.pmx"
+    write(morphModel(None), out)
+    assert read(out, "-pmxmorphs").meshes[0].pmxMorphNames == ["morph0", "morph1"]
+    write(morphModel(["A", "blink"]), out, "-pmxnomorphmap")
+    assert read(out, "-pmxmorphs").meshes[0].pmxMorphNames == ["A", "blink"]
+    write(morphModel(["A", "blink"]), out)
+    assert read(out, "-pmxmorphs").meshes[0].pmxMorphNames == ["あ", "まばたき"]
+
+
+def test_morph_name_map():
+    names = pmx.pmxMorphNames(["aa", "vrc.v_AA", "Blink_L", "う", "BrowUp", "smile", "MTH_Fun", "E"])
+    assert names == [("あ", "aa", 3), ("vrc.v_AA", "vrc.v_AA", 3), ("ウィンク", "Blink_L", 2),
+                     ("う", "う", 3), ("BrowUp", "BrowUp", 1), ("smile", "smile", 4),
+                     ("MTH_Fun", "MTH_Fun", 3), ("え", "E", 3)]
+    assert pmx.pmxMorphNames(["aa"], False) == [("aa", "aa", 3)]
+
+
+UNICORN = os.path.expanduser("~/Downloads/unicorn_pusheen_pmx/unicorn_pusheen.pmx")
+
+
+@pytest.mark.skipif(not os.path.isfile(UNICORN), reason="local test model")
+def test_unicorn_round_trip(handler, tmp_path):
+    src = read(UNICORN, "-pmxmorphs")
+    names = src.meshes[0].pmxMorphNames
+    assert names == ["あ", "い", "う", "え", "お", "まばたき"]
+    out = tmp_path / "unicorn.pmx"
+    write(src, out)
+    back = read(out, "-pmxmorphs")
+    assert back.meshes[0].pmxMorphNames == names
+    a, b = frameOffsets(src), frameOffsets(back)
+    assert all(a) and [sorted(f) for f in a] == [sorted(f) for f in b]
+    for fa, fb in zip(a, b):
+        for k in fa:
+            assert fb[k] == pytest.approx(fa[k], abs=1e-4)

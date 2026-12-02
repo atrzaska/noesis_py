@@ -11,6 +11,16 @@ them in a list of its own on each mesh, `mesh.pmxMorphNames` (name of morph fram
   vertex morphs are expanded into vertex morphs (the weighted sum of their offsets); bone, UV
   and material morphs are skipped. Without -pmxmorphs morphs are not loaded (the preview would
   play them one after the other as an animation).
+- Writing: morph frame i of all meshes is PMX vertex morph i (the non-zero offsets from the
+  base positions), named from `pmxMorphNames` (the first mesh that has a name for it), else
+  "morph<i>". Names are mapped to MMD's standard morphs (あ い う え お まばたき ウィンク
+  ウィンク右, see MMD_MORPH_NAMES: VRChat visemes, VRM and VRoid names, case-insensitive) so
+  lip-sync and blink motions drive them; -pmxnomorphmap keeps the names. The English name is
+  the source name. Panels: eyebrow 1, eye 2, mouth 3 by MMD's names or words in the name, else
+  other (4). The morphs are listed in the 表情 display frame.
+  `pmxMorphNames` is plugin data: real Noesis hands writers a model rebuilt from its own, so
+  converting with Noesis itself gives "morph<i>" names; openoesis and noesis_py hand writers the
+  loaded meshes, which keep them.
 """
 
 from inc_noesis import *
@@ -77,6 +87,7 @@ def registerNoesisTypes():
     noesis.addOption(handle, "-pmxmorphs", "Load the PMX vertex morphs (and group morphs of them) as morph frames.", 0)
     noesis.setHandlerWriteModel(handle, writeModel)
     noesis.addOption(handle, "-pmxnosphere", "PMX export: no sphere maps from environment cube maps.", 0)
+    noesis.addOption(handle, "-pmxnomorphmap", "PMX export: keep the morph names (no mapping to MMD's あいうえお/まばたき/ウィンク).", 0)
     # VMD motions are only written here (the PMX/PMD loaders read them with -pmxvmd or a prompt)
     vmd = noesis.register('MikuMikuDance Motion', '.vmd')
     noesis.setHandlerWriteAnim(vmd, writeAnim)
@@ -576,9 +587,100 @@ class PmxLoader:
 
 # ---- writing ----
 # PMX 2.0, UTF-16: one vertex list, one material per mesh, bones resting at their bind origins
-# without rotation (PMX has no bone orientations; VMD keys are written for that rest pose), no
-# IK, append, morphs, rigid bodies or joints. Undoes the loader's conventions: Z negated and the
-# triangles wound the other way.
+# without rotation (PMX has no bone orientations; VMD keys are written for that rest pose), the
+# meshes' morph frames as vertex morphs (see the module docstring), no IK, append, rigid bodies
+# or joints. Undoes the loader's conventions: Z negated and the triangles wound the other way.
+
+# MMD's standard expression morphs (lip-sync and blink in motions use these names), from the
+# names other tools use (VRChat visemes, VRM 0.x / 1.0 presets, VRoid's Fcl_*), lowercased
+MMD_A, MMD_I, MMD_U, MMD_E, MMD_O = "\u3042", "\u3044", "\u3046", "\u3048", "\u304a"
+MMD_BLINK, MMD_WINK, MMD_WINK_R = "\u307e\u3070\u305f\u304d", "\u30a6\u30a3\u30f3\u30af", "\u30a6\u30a3\u30f3\u30af\u53f3"
+MMD_MORPH_NAMES = {}
+for _mmd, _names in ((MMD_A, ("a", "aa", "vrc.v_aa", "mouth_a", "fcl_mth_a")),
+                     (MMD_I, ("i", "ih", "vrc.v_ih", "mouth_i", "fcl_mth_i")),
+                     (MMD_U, ("u", "ou", "vrc.v_ou", "mouth_u", "fcl_mth_u")),
+                     (MMD_E, ("e", "ee", "vrc.v_e", "mouth_e", "fcl_mth_e")),
+                     (MMD_O, ("o", "oh", "vrc.v_oh", "mouth_o", "fcl_mth_o")),
+                     (MMD_BLINK, ("blink", "eyes_closed", "fcl_eye_close", "vrc.blink")),
+                     (MMD_WINK, ("blink_left", "blink_l", "blinkleft", "fcl_eye_close_l", "vrc.blink_left")),
+                     (MMD_WINK_R, ("blink_right", "blink_r", "blinkright", "fcl_eye_close_r", "vrc.blink_right"))):
+    for _name in _names:
+        MMD_MORPH_NAMES[_name] = _mmd
+
+# PMX morph panels (where PMXEditor / MMD list a morph): 1 eyebrow, 2 eye, 3 mouth, 4 other.
+# MMD's standard morph names, then words in other tools' names.
+MMD_PANELS = {}
+for _panel, _names in ((1, ("\u771f\u9762\u76ee", "\u56f0\u308b", "\u306b\u3053\u308a", "\u6012\u308a", "\u4e0a", "\u4e0b")),
+                       (2, (MMD_BLINK, MMD_WINK, MMD_WINK_R, "\u7b11\u3044", "\u30a6\u30a3\u30f3\u30af\uff12", "\uff73\uff68\uff9d\uff78\uff12\u53f3",
+                            "\u306a\u3054\u307f", "\u306f\u3045", "\u3073\u3063\u304f\u308a", "\u3058\u3068\u76ee", "\u30ad\u30ea\u30c3", "\u77b3\u5c0f")),
+                       (3, (MMD_A, MMD_I, MMD_U, MMD_E, MMD_O, "\u03c9", "\u2227", "\u25b2", "\u306f\u3093\u3063", "\u3048\u30fc",
+                            "\u306b\u3084\u308a", "\u307a\u308d\u3063"))):
+    for _name in _names:
+        MMD_PANELS[_name] = _panel
+PANEL_WORDS = ((1, ("brow", "fcl_brw", "\u7709")), (2, ("eye", "blink", "wink", "fcl_eye", "\u76ee")),
+               (3, ("mouth", "mth", "lip", "tongue", "vrc.v_", "fcl_mth", "\u53e3")))
+
+
+def morphPanel(name):
+    """The PMX panel for a morph name: MMD's standard names, else by words in it, else 4."""
+    if name in MMD_PANELS:
+        return MMD_PANELS[name]
+    lower = name.lower()
+    if lower in MMD_MORPH_NAMES:
+        return MMD_PANELS[MMD_MORPH_NAMES[lower]]
+    for panel, words in PANEL_WORDS:
+        if any(w in lower for w in words):
+            return panel
+    return 4
+
+
+def pmxMorphNames(sourceNames, mapNames=True):
+    """(PMX name, English name, panel) per morph: the source names mapped to MMD's standard ones
+    (case-insensitive, MMD_MORPH_NAMES; a standard name is given to the first morph that maps to
+    it, later ones keep their own), the source name as the English name."""
+    out = []
+    used = set()
+    for name in sourceNames:
+        pmxName = MMD_MORPH_NAMES.get(name.lower()) if mapNames else None
+        if pmxName is None or pmxName in used:
+            pmxName = name
+        used.add(pmxName)
+        out.append((pmxName, name, morphPanel(pmxName)))
+    return out
+
+
+def morphFrames(meshes, bases):
+    """PMX vertex morphs of the meshes' morph frames: frame i of every mesh is morph i, its
+    offsets (combined vertex index, (dx, dy, dz)) the non-zero frame - base positions in PMX
+    space (Z negated). Names from the first mesh with a name for it in `pmxMorphNames`, else
+    "morph<i>"."""
+    lists = [list(getattr(m, "morphList", None) or []) for m in meshes]
+    count = max([len(l) for l in lists] or [0])
+    names = []
+    offsets = []
+    for i in range(count):
+        name = ""
+        for mesh in meshes:
+            given = getattr(mesh, "pmxMorphNames", None) or []
+            if i < len(given) and given[i]:
+                name = given[i]
+                break
+        names.append(name or "morph%d" % i)
+        offs = []
+        for mesh, frames, base in zip(meshes, lists, bases):
+            if i >= len(frames):
+                continue
+            fp = frames[i].positions
+            for v, p in enumerate(mesh.positions):
+                if v >= len(fp):
+                    break
+                q = fp[v]
+                d = (q[0] - p[0], q[1] - p[1], p[2] - q[2])
+                if d[0] or d[1] or d[2]:
+                    offs.append((base + v, d))
+        offsets.append(offs)
+    return names, offsets
+
 
 PMX_BONE_FLAGS = BONEFLAG_CAN_ROTATE | BONEFLAG_CAN_TRANSLATE | BONEFLAG_IS_VISIBLE | BONEFLAG_CAN_MANIPULATE
 
@@ -755,9 +857,10 @@ def sphereTexture(mat, texByName, outDir, done):
 
 
 def reportLosses(mdl, spheres):
-    """What PMX can't hold: no normal/specular maps (one specular colour and power), MMD's own
-    blending, one uv set, no vertex colours; environment maps only as sphere maps."""
-    kept = {"texture", "transparency", "twosided", "skeleton"}
+    """What PMX can't hold (morph frames are written as vertex morphs): no normal/specular maps
+    (one specular colour and power), MMD's own blending, one uv set, no vertex colours;
+    environment maps only as sphere maps."""
+    kept = {"texture", "transparency", "twosided", "skeleton", "morphs"}
     if spheres:
         kept.add("env")
     if _oo is not None:
@@ -794,8 +897,10 @@ def writeModel(mdl, bs):
     vertexData = []
     faces = []
     materials = []
+    bases = []
     base = 0
     for mesh in mdl.meshes:
+        bases.append(base)
         positions, normals, uvs = mesh.positions, mesh.normals, mesh.uvs
         weights = mesh.weights
         for v in range(len(positions)):
@@ -836,13 +941,17 @@ def writeModel(mdl, bs):
             texNames.append(sph)
         matTex.append((texNames.index(rel) if rel else -1, texNames.index(sph) if sph else -1))
 
+    morphNames, morphOffsets = morphFrames(mdl.meshes, bases)
+    morphs = pmxMorphNames(morphNames, not noesis.optWasInvoked("-pmxnomorphmap"))
+
     vSize = indexSize(len(vertexData), True)
     tSize = indexSize(len(texNames))
     mSize = indexSize(len(materials))
     bSize = indexSize(len(bones))
     out = []
     out.append(b'PMX ' + struct.pack('<fB', 2.0, 8))
-    out.append(struct.pack('<8B', 0, 0, vSize, tSize, mSize, bSize, 1, 1))
+    mrSize = indexSize(len(morphs))
+    out.append(struct.pack('<8B', 0, 0, vSize, tSize, mSize, bSize, mrSize, 1))
     out.append(pmxText(modelName) + pmxText(modelName) + pmxText("") + pmxText(""))
 
     out.append(struct.pack('<i', len(vertexData)))
@@ -901,18 +1010,24 @@ def writeModel(mdl, bs):
         rec += packIndex(child, bSize) if child is not None else struct.pack('<3f', 0.0, 0.0, 0.0)
         out.append(rec)
 
-    out.append(struct.pack('<i', 0)) # morphs
-    # display frames: MMD's special Root (the first bone) and 表情 (expressions), then the bones
+    # vertex morphs (type 1), one per morph frame index
+    out.append(struct.pack('<i', len(morphs)))
+    for (name, englishName, panel), offs in zip(morphs, morphOffsets):
+        out.append(pmxText(name) + pmxText(englishName) + struct.pack('<BBi', panel, 1, len(offs)))
+        out.append(b''.join(packIndex(v, vSize, True) + struct.pack('<3f', *d) for v, d in offs))
+    # display frames: MMD's special Root (the first bone) and 表情 (expressions: the morphs),
+    # then the bones
     out.append(struct.pack('<i', 3))
     out.append(pmxText("Root") + pmxText("Root") + struct.pack('<Bi', 1, 1) + b'\0' + packIndex(0, bSize))
-    out.append(pmxText("\u8868\u60c5") + pmxText("Exp") + struct.pack('<Bi', 1, 0))
+    out.append(pmxText("\u8868\u60c5") + pmxText("Exp") + struct.pack('<Bi', 1, len(morphs)))
+    out.append(b''.join(b'\1' + packIndex(i, mrSize) for i in range(len(morphs))))
     out.append(pmxText("Bones") + pmxText("Bones") + struct.pack('<Bi', 0, len(bones) - 1))
     for i in range(1, len(bones)):
         out.append(b'\0' + packIndex(i, bSize))
     out.append(struct.pack('<i', 0)) # rigid bodies
     out.append(struct.pack('<i', 0)) # joints
     bs.writeBytes(b''.join(out))
-    print("pmx: %d vertices, %d triangles, %d materials, %d textures, %d bones" % (len(vertexData), len(faces), len(materials), len(texNames), len(bones)))
+    print("pmx: %d vertices, %d triangles, %d materials, %d textures, %d bones, %d morphs" % (len(vertexData), len(faces), len(materials), len(texNames), len(bones), len(morphs)))
     return 1
 
 
