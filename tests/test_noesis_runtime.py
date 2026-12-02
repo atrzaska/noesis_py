@@ -289,6 +289,44 @@ def test_usb_fallbacks():
             call()
 
 
+def test_jaguar_risc_disassemble():
+    r = noesis.jaguarRISCDisassemble(bytes([0x00, 0x00]), 0)
+    assert type(r) is tuple and r == (2, "add r0,r0")
+    assert noesis.jaguarRISCDisassemble(bytearray([0x98, 0x01, 0x34, 0x12, 0x00, 0x00]), 0) == (
+        6, "movei #$00003412,r1")
+    assert noesis.jaguarRISCDisassemble(b"\x00", 0) is None  # not enough data
+    with pytest.raises(RuntimeError, match=r"^Invalid bytes/array type specified\.$"):
+        noesis.jaguarRISCDisassemble("ab", 0)
+
+
+def test_jaguar_risc_formats():
+    # openoesis-core jaguar_risc.rs' unit test
+    from noesis.jaguar import disassemble
+
+    def one(op, src, dst, gpu):
+        w = op << 10 | src << 5 | dst
+        return disassemble(struct.pack(">H", w), 1, gpu)[1]
+
+    assert one(0, 1, 2, True) == "add r1,r2"
+    assert one(2, 0, 3, True) == "addq #32,r3"
+    assert one(24, 4, 3, True) == "shlq #28,r3"
+    assert one(31, 0x1f, 3, True) == "cmpq #-1,r3"
+    assert one(41, 5, 6, True) == "load (r5),r6"
+    assert one(47, 5, 6, True) == "store r6,(r5)"
+    assert one(43, 2, 6, True) == "load (r14+8),r6"
+    assert one(60, 2, 6, False) == "store r6,(r14+r2)"
+    assert one(52, 3, 0x02, True) == "jump z,(r3)"
+    assert one(53, 0x1e, 0x15, True) == "jr !z!n,-4"
+    assert one(53, 1, 0, True) == "jr 2"
+    assert one(57, 0, 0, True) == "nop"
+    assert one(63, 1, 4, True) == "unpack r4"
+    assert one(63, 1, 4, False) == "addqmod #1,r4"
+    assert one(62, 0, 0, False) == "invalid"
+    assert disassemble(bytes([0x98, 0x05, 0x56, 0x78, 0x12, 0x34]), 1, True) == (6, "movei #$12345678,r5")
+    assert disassemble(bytes([0xe4, 0, 0xe4, 0]), 2, True) == (4, "nop\nnop\n")
+    assert disassemble(bytes([0]), 1, True) is None
+
+
 # --- functions left out on purpose (openoesis' spec/unimplemented.json) ---
 
 UNIMPLEMENTED = [

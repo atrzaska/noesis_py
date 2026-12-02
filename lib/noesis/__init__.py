@@ -50,6 +50,7 @@ from noesis.hardware import (comGetPortPaths, comOpenPort, comClosePort, comRead
     desktopCapClearOldestBufferIfAvailable, registerDebuggerDataHandler,
     registerDebuggerTickCallback, debuggerReadData, debuggerWriteData, registerVrMenuItem,
     enterCustomVrMenuState, setCustomVrMenuItem)
+from noesis.jaguar import jaguarRISCDisassemble
 from util import logNotImplementedMethod, notImplemented
 
 jaguarM68KDisassemble = notImplemented("noesis.jaguarM68KDisassemble",
