@@ -89,8 +89,10 @@ Host functions live in `lib/noesis/host.py` (registration with int handles, opti
 prompts, paths) and `lib/rapi/host.py` (file names, paired files, textures, archives, audio, tool
 global data); `lib/rapi/bones.py`/`anim.py` port multiplyBones/createBoneMap/getFlatWeights/
 mergeKeyFramedFloats from the engine. `lib/util/textures.py` loads/saves textures through the
-registered image handlers, else built-in readers (PNG/JPEG/BMP/TGA/GIF via pygame, DDS) and
-writers (PNG, TGA, BMP, DDS).
+registered image handlers, else built-in readers (PNG/JPEG/BMP/TGA/GIF via pygame) and
+writers (PNG, TGA, BMP). DDS is openoesis' bundled plugin, `lib/plugins/fmt_dds.py` (every BCn
+incl. BC6H/BC7, DX10 and D3DFORMAT float/uncompressed formats, masked formats, mips, cube maps;
+the writer keeps a texture's own format and HDR data).
 
 The math functions (vec3/vec4/mat43/mat44/quat/angles, lerps, bit and float helpers,
 validateListType) live in `lib/noesis/mathops.py`: ported from openoesis' engine math, they

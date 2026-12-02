@@ -1,9 +1,9 @@
 """Texture loading and saving, as Noesis does it: through the registered image handlers
 (loadRGBA / writeRGBA) first, then the image types Noesis reads and writes natively.
 
-Built in here: reading PNG, JPEG, BMP, TGA and GIF (with pygame, already a dependency) and DDS
-(DXT1/3/5, ATI1/2 and uncompressed, cube maps); writing PNG, TGA, BMP and DDS (RGBA32), and with
--pngpal a texture's palette as an 8-bit paletted PNG (encodePNGIndexed).
+Built in here: reading PNG, JPEG, BMP, TGA and GIF (with pygame, already a dependency); writing
+PNG, TGA and BMP, and with -pngpal a texture's palette as an 8-bit paletted PNG
+(encodePNGIndexed). DDS is the bundled plugin (plugins/fmt_dds.py), as in openoesis.
 Everything ends up as NoeTexture (ported from openoesis' textures.py)."""
 import io
 import os
@@ -58,7 +58,7 @@ def loadByHandler(data, ext):
     return builtinRead(data, ext)
 
 
-BUILTIN_READ = (".png", ".jpg", ".jpeg", ".bmp", ".tga", ".gif", ".dds")
+BUILTIN_READ = (".png", ".jpg", ".jpeg", ".bmp", ".tga", ".gif")
 
 
 def builtinRead(data, ext):
@@ -66,8 +66,6 @@ def builtinRead(data, ext):
     if ext not in BUILTIN_READ:
         return None
     try:
-        if ext == ".dds" or bytes(data[:4]) == b"DDS ":
-            return readDDS(data)
         return _readPygame(data, ext)
     except Exception:
         return None
@@ -83,106 +81,6 @@ def _readPygame(data, ext):
     w, h = surf.get_size()
     rgba = pygame.image.tobytes(surf, "RGBA")
     return inc_noesis.NoeTexture("", w, h, bytearray(rgba), _noesis().NOESISTEX_RGBA32)
-
-
-DDSD_MIPMAPCOUNT = 0x20000
-DDPF_ALPHAPIXELS, DDPF_FOURCC, DDPF_RGB, DDPF_LUMINANCE = 0x1, 0x4, 0x40, 0x20000
-DDSCAPS2_CUBEMAP = 0x200
-
-
-def _maskChannel(pixels, mask):
-    import numpy as np
-    if not mask:
-        return None
-    shift = (mask & -mask).bit_length() - 1
-    bits = bin(mask).count("1")
-    v = (pixels & mask) >> shift
-    return ((v * 255 + ((1 << bits) - 1) // 2) // ((1 << bits) - 1)).astype(np.uint8)
-
-
-def readDDS(data):
-    """A DDS file as a NoeTexture: DXT1/3/5 stay compressed (NOESISTEX_DXT*), everything else
-    is decoded to RGBA32. Cube maps keep the top mip of each face, one after another, with
-    NTEXFLAG_CUBEMAP."""
-    import numpy as np
-
-    import inc_noesis
-    import rapi
-
-    noesis = _noesis()
-    data = bytes(data)
-    if data[:4] != b"DDS " or len(data) < 128:
-        return None
-    (size, flags, height, width, pitch, depth, mips) = struct.unpack_from("<7I", data, 4)
-    pfFlags, fourcc, bitCount, rMask, gMask, bMask, aMask = struct.unpack_from("<7I", data, 80)
-    caps2 = struct.unpack_from("<I", data, 112)[0]
-    mips = mips if flags & DDSD_MIPMAPCOUNT and mips else 1
-    offset = 128
-    if pfFlags & DDPF_FOURCC and fourcc == noesis.FOURCC_DX10:
-        dxgi = struct.unpack_from("<I", data, 128)[0]
-        offset += 20
-        fourcc = {71: noesis.FOURCC_DXT1, 72: noesis.FOURCC_DXT1, 74: noesis.FOURCC_DXT3,
-                  75: noesis.FOURCC_DXT3, 77: noesis.FOURCC_DXT5, 78: noesis.FOURCC_DXT5,
-                  80: noesis.FOURCC_ATI1, 83: noesis.FOURCC_ATI2}.get(dxgi)
-        if fourcc is None:
-            if dxgi in (28, 29):  # R8G8B8A8_UNORM(_SRGB)
-                pfFlags, bitCount, rMask, gMask, bMask, aMask = (DDPF_RGB | DDPF_ALPHAPIXELS, 32, 0xff,
-                                                                 0xff00, 0xff0000, 0xff000000)
-            elif dxgi in (87, 91):  # B8G8R8A8_UNORM(_SRGB)
-                pfFlags, bitCount, rMask, gMask, bMask, aMask = (DDPF_RGB | DDPF_ALPHAPIXELS, 32, 0xff0000,
-                                                                 0xff00, 0xff, 0xff000000)
-            else:
-                return None
-    faces = 6 if caps2 & DDSCAPS2_CUBEMAP else 1
-    compressed = pfFlags & DDPF_FOURCC
-    if compressed:
-        blockBytes = 8 if fourcc in (noesis.FOURCC_DXT1, noesis.FOURCC_ATI1) else 16
-        if fourcc not in (noesis.FOURCC_DXT1, noesis.FOURCC_DXT3, noesis.FOURCC_DXT5, noesis.FOURCC_ATI1,
-                          noesis.FOURCC_ATI2):
-            return None
-
-        def mipSize(w, h):
-            return max(1, (w + 3) // 4) * max(1, (h + 3) // 4) * blockBytes
-    else:
-        bpp = bitCount // 8
-        if bpp not in (1, 2, 3, 4):
-            return None
-
-        def mipSize(w, h):
-            return w * h * bpp
-    faceSize = sum(mipSize(max(1, width >> i), max(1, height >> i)) for i in range(mips))
-    out = bytearray()
-    kind = noesis.NOESISTEX_RGBA32
-    for face in range(faces):
-        top = data[offset + face * faceSize:offset + face * faceSize + mipSize(width, height)]
-        if compressed:
-            native = {noesis.FOURCC_DXT1: noesis.NOESISTEX_DXT1, noesis.FOURCC_DXT3: noesis.NOESISTEX_DXT3,
-                      noesis.FOURCC_DXT5: noesis.NOESISTEX_DXT5}.get(fourcc)
-            if native is not None:
-                kind = native
-                out += top
-            else:
-                out += rapi.imageDecodeDXT(top, width, height, fourcc)
-        else:
-            raw = np.frombuffer(top, dtype=np.uint8).reshape(-1, bpp)
-            pixels = np.zeros(len(raw), dtype=np.uint64)
-            for i in range(bpp):
-                pixels |= raw[:, i].astype(np.uint64) << np.uint64(8 * i)
-            rgba = np.empty((len(raw), 4), dtype=np.uint8)
-            if pfFlags & DDPF_LUMINANCE and not pfFlags & DDPF_RGB:
-                lum = _maskChannel(pixels, rMask or 0xff)
-                rgba[:, 0] = rgba[:, 1] = rgba[:, 2] = lum
-            else:
-                for c, mask in enumerate((rMask, gMask, bMask)):
-                    channel = _maskChannel(pixels, mask)
-                    rgba[:, c] = 0 if channel is None else channel
-            alpha = _maskChannel(pixels, aMask) if pfFlags & DDPF_ALPHAPIXELS or aMask else None
-            rgba[:, 3] = 255 if alpha is None else alpha
-            out += rgba.tobytes()
-    texture = inc_noesis.NoeTexture("", width, height, out, kind)
-    if faces == 6:
-        texture.flags |= noesis.NTEXFLAG_CUBEMAP
-    return texture
 
 
 def candidateExtensions():
@@ -296,15 +194,7 @@ def encodeBMP(rgba, width, height):
     return header + info + pixels
 
 
-def encodeDDS(rgba, width, height):
-    """An uncompressed 32-bit DDS (A8R8G8B8 masks over RGBA bytes: A8B8G8R8)."""
-    header = struct.pack("<4s7I44x", b"DDS ", 124, 0x100f, height, width, width * 4, 0, 1)
-    pf = struct.pack("<8I", 32, DDPF_RGB | DDPF_ALPHAPIXELS, 0, 32, 0xff, 0xff00, 0xff0000, 0xff000000)
-    caps = struct.pack("<5I", 0x1000, 0, 0, 0, 0)
-    return header + pf + caps + bytes(rgba[:width * height * 4])
-
-
-BUILTIN_WRITE = {".png": encodePNGTexture, ".tga": encodeTGA, ".bmp": encodeBMP, ".dds": encodeDDS}
+BUILTIN_WRITE = {".png": encodePNGTexture, ".tga": encodeTGA, ".bmp": encodeBMP}
 
 
 def hasWriter(path):

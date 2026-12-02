@@ -108,16 +108,15 @@ def test_pngpal_writes_a_paletted_png(clean_state, tmp_path):
     assert open(out, "rb").read()[25] == 6
 
 
-def test_ddsnohdr(clean_state, tmp_path):
+def test_ddsnohdr(image_plugins, tmp_path):
     out = str(tmp_path / "h.dds")
     tex = NoeTexture("t", 1, 1, bytes([1, 2, 3, 4]), noesis.NOESISTEX_RGBA32)
     tex.setHDRData(bytearray(struct.pack("<3f", 0.25, 0.5, 1.0)), noesis.kNHDRTF_RGB_F96, 0)
     assert plugin.builtinOption("-ddsnohdr") is None
-    # noesis_py's DDS writer never writes HDR data: the RGBA32 pixels, with or without the option
     assert noesis.saveImageRGBA(out, tex)
-    data = open(out, "rb").read()
-    assert data[84:88] == bytes(4) and data[128:] == bytes([1, 2, 3, 4])
-    options(clean_state, "-ddsnohdr")
+    assert open(out, "rb").read()[84:88] == b"DX10"
+    options(image_plugins, "-ddsnohdr")
     assert plugin.builtinOption("-ddsnohdr") is True
     assert noesis.saveImageRGBA(out, tex)
-    assert open(out, "rb").read() == data
+    data = open(out, "rb").read()
+    assert data[84:88] == bytes(4) and data[128:] == bytes([3, 2, 1, 4])
