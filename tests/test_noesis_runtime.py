@@ -228,3 +228,26 @@ def test_user_prompt_value_types(monkeypatch):
     with pytest.raises(RuntimeError, match=r"^noesis.userPrompt called with unsupported value type\.$"):
         noesis.userPrompt(8, "T", "P", "x")
 
+
+
+# --- functions left out on purpose (openoesis' spec/unimplemented.json) ---
+
+UNIMPLEMENTED = [
+    ("noesis.jaguarM68KDisassemble", "Noesis uses the Musashi 68k disassembler; not ported"),
+    ("rapi.imageTransformTangentSpaceNormals",
+     "needs Noesis' software UV-space rasterizer and dilation pass (noesis_misc.dll); not ported"),
+]
+
+
+@pytest.mark.parametrize("qualified, reason", UNIMPLEMENTED)
+def test_unimplemented_functions_raise(qualified, reason):
+    import sys
+    module, name = qualified.split(".")
+    fn = getattr(sys.modules[module], name)
+    message = "%s is not implemented in noesis_py (%s)" % (qualified, reason)
+    with pytest.raises(RuntimeError) as e:
+        fn()
+    assert str(e.value) == message
+    with pytest.raises(RuntimeError):
+        fn(b"\0" * 16, 1, 2, 3)
+    assert fn.__noesis_stub__ is True and fn.__name__ == name

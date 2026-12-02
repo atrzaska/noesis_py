@@ -45,7 +45,10 @@ from rapi.host import (getInputName, getOutputName, getLastCheckedName, checkFil
     getInternalViewData, setInternalViewData)
 from rapi.bones import (multiplyBones, createBoneMap, getFlatWeights)
 from rapi.anim import (mergeKeyFramedFloats, createProceduralAnim)
-from util import logNotImplementedMethod
+from util import logNotImplementedMethod, notImplemented
+
+imageTransformTangentSpaceNormals = notImplemented("rapi.imageTransformTangentSpaceNormals",
+    "needs Noesis' software UV-space rasterizer and dilation pass (noesis_misc.dll); not ported")
 
 # state
 

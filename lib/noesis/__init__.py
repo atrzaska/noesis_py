@@ -41,7 +41,10 @@ from noesis.mathops import (validateListType, validateListTypes, vec3Validate, q
     bezierTangent3D, morton2D, log2, getMFFP, encodeMFFP, getArbitraryFloat, encodeArbitraryFloat,
     nybbleSwap, lerpSamples, swapEndianArray, deinterleaveBytes, interleaveUniformBytes)
 from noesis.splines import getCharSplineSet
-from util import logNotImplementedMethod
+from util import logNotImplementedMethod, notImplemented
+
+jaguarM68KDisassemble = notImplemented("noesis.jaguarM68KDisassemble",
+    "Noesis uses the Musashi 68k disassembler; not ported")
 
 BITSTREAMFL_BIGENDIAN = 65536
 BITSTREAMFL_DESCENDINGBITS = 131072
