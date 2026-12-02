@@ -11,8 +11,8 @@ from noesis.host import (logOutput, logError, logFlush, logPopup, doException, r
     registerCleanupFunction, getMainPath, getOpenPreviewFile, getSelectedFile, getSelectedDirectory,
     setSelectedDirectory, getScenesPath, getPluginsPath, getAPIVersion, getWindowHandle, userPrompt,
     messagePrompt, pumpModalStatus, clearModalStatus, openFile, openAndRemoveTempFile,
-    loadImageRGBA, saveImageRGBA, nativeYield, getResourceHandle, isPreviewModuleRAPIValid,
-    setPreviewModuleRAPI, openDataViewer, closeDataViewer, getDataViewerSetting,
+    loadImageRGBA, saveImageRGBA, saveImageFromTexture, nativeYield, getResourceHandle,
+    isPreviewModuleRAPIValid, setPreviewModuleRAPI, openDataViewer, closeDataViewer, getDataViewerSetting,
     setDataViewerSetting)
 from noesis.AllocType import (dangle, allocType, allocBytes, getFloat16, encodeFloat16, bsReadBytes,
     bsReadBits, bsReadRevBits, bsReadBool, bsReadByte, bsReadUByte, bsReadShort, bsReadUShort,
@@ -41,6 +41,15 @@ from noesis.mathops import (validateListType, validateListTypes, vec3Validate, q
     bezierTangent3D, morton2D, log2, getMFFP, encodeMFFP, getArbitraryFloat, encodeArbitraryFloat,
     nybbleSwap, lerpSamples, swapEndianArray, deinterleaveBytes, interleaveUniformBytes)
 from noesis.splines import getCharSplineSet
+from noesis.hardware import (comGetPortPaths, comOpenPort, comClosePort, comRead, comWrite,
+    comGetInfo, comSetInfo, comGetTimeouts, comSetTimeouts, usbOpenDevice, usbCloseDevice,
+    usbControlTransfer, usbGetEndpointCount, usbGetEndpointInfo, usbReadEndpoint,
+    usbReadEndpointId, usbWriteEndpoint, usbWriteEndpointId, usbSetAltInterface,
+    usbSetEndpointTimeout, usbSetEndpointTimeoutId, desktopCapStart, desktopCapEnd,
+    desktopCapAvailableBufferCount, desktopCapGetOldestBuffer, desktopCapClearOldestBuffer,
+    desktopCapClearOldestBufferIfAvailable, registerDebuggerDataHandler,
+    registerDebuggerTickCallback, debuggerReadData, debuggerWriteData, registerVrMenuItem,
+    enterCustomVrMenuState, setCustomVrMenuItem)
 from util import logNotImplementedMethod, notImplemented
 
 jaguarM68KDisassemble = notImplemented("noesis.jaguarM68KDisassemble",

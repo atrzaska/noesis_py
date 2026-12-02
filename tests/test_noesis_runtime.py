@@ -230,6 +230,65 @@ def test_user_prompt_value_types(monkeypatch):
 
 
 
+# --- hardware and UI (openoesis' tests: Noesis' failure values where noesis_py has no backend) ---
+
+def test_ui_registrations():
+    fn = lambda: None  # noqa: E731
+    assert type(noesis.registerVrMenuItem("vr", fn)) is int
+    assert noesis.enterCustomVrMenuState(fn, fn, fn) is None
+    assert noesis.setCustomVrMenuItem(0) is None
+    assert type(noesis.registerDebuggerDataHandler("dbg", fn)) is int
+    assert type(noesis.registerDebuggerTickCallback(fn)) is int
+
+
+def test_debugger_fallbacks():
+    assert noesis.debuggerReadData(0, 4) is None
+    assert noesis.debuggerWriteData(0, b"\0") is False
+
+
+def test_desktop_capture_fallbacks():
+    assert noesis.desktopCapStart(0, 0, 0, 0) is False
+    assert noesis.desktopCapGetOldestBuffer() is None
+    assert noesis.desktopCapAvailableBufferCount() == 0
+    assert noesis.desktopCapEnd() is None
+    assert noesis.desktopCapClearOldestBuffer() is None
+    assert noesis.desktopCapClearOldestBufferIfAvailable(1) is None
+
+
+def test_com_port_paths_shape():
+    paths = noesis.comGetPortPaths()
+    assert type(paths) is list
+    for i, entry in enumerate(paths):
+        assert type(entry) is tuple and len(entry) == 2
+        assert entry[0] == i and type(entry[1]) is str
+
+
+def test_com_unknown_handle():
+    # an unknown or closed port handle is not an error
+    assert noesis.comOpenPort(10 ** 6) == -1
+    assert noesis.comGetInfo(12345) is None
+    assert noesis.comGetTimeouts(12345) is None
+    assert noesis.comRead(12345, 4) is None
+    assert noesis.comWrite(12345, b"x") == 0
+    assert noesis.comSetInfo(12345, 9600, 8, 0, 0) is None
+    assert noesis.comSetTimeouts(12345, 0, 0, 0, 0, 0) is None
+    assert noesis.comClosePort(12345) is None
+    with pytest.raises(RuntimeError, match=r"^Invalid data\.$"):
+        noesis.comWrite(12345, "x")
+
+
+def test_usb_fallbacks():
+    assert noesis.usbOpenDevice("{00000000-0000-0000-0000-000000000000}", "{00000000-0000-0000-0000-000000000000}") == -1
+    for call in (lambda: noesis.usbCloseDevice(0), lambda: noesis.usbSetAltInterface(0, 0),
+                 lambda: noesis.usbGetEndpointCount(0), lambda: noesis.usbGetEndpointInfo(0, 0),
+                 lambda: noesis.usbWriteEndpoint(0, 0, b"x"), lambda: noesis.usbWriteEndpointId(0, 0, b"x"),
+                 lambda: noesis.usbReadEndpoint(0, 0, 1), lambda: noesis.usbReadEndpointId(0, 0, 1),
+                 lambda: noesis.usbControlTransfer(0, b"", 0, 0, 0, 0),
+                 lambda: noesis.usbSetEndpointTimeout(0, 0, 0), lambda: noesis.usbSetEndpointTimeoutId(0, 0, 0)):
+        with pytest.raises(RuntimeError, match=r"^Invalid device handle\.$"):
+            call()
+
+
 # --- functions left out on purpose (openoesis' spec/unimplemented.json) ---
 
 UNIMPLEMENTED = [

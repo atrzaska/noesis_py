@@ -349,6 +349,11 @@ def saveImageRGBA(path, texture):
     return textures.saveTexture(path, texture)
 
 
+def saveImageFromTexture(path, texture, options=None):
+    """As openoesis: saveImageRGBA (the options string is not used)."""
+    return saveImageRGBA(path, texture)
+
+
 # no-ops: things that only make sense in Noesis' Windows UI
 
 def nativeYield():
