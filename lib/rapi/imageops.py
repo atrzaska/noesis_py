@@ -8,7 +8,7 @@ import zlib
 import numpy as np
 
 from noesis import pyarg
-from rapi import image, palette
+from rapi import image, palette, tiling
 
 F32 = np.float32
 
@@ -172,6 +172,107 @@ def imageFlipRGBA32(data, width, height, horizontal, vertical):
     if out is None:
         _fail("Bad params.")
     return out
+
+
+# --- tiling and swizzling (rapi/tiling.py) ---
+
+def imageUntile360DXT(data, width, height, blockSize):
+    width, height, blockSize = pyarg.cint(width), pyarg.cint(height), pyarg.cint(blockSize)
+    if width < 1 or height < 1 or blockSize < 8:
+        _fail("Bad params.")
+    aw, ah = (width + 3) & ~3, (height + 3) & ~3
+    size = aw * ah // 2 if blockSize == 8 else aw * ah
+    src = _buffer(data)
+    if len(src) < size:
+        _fail("Bad array size.")
+    rowPitch = width * (2 if blockSize == 8 else 4)
+    return _out(tiling.untile360(src, width // 4, height // 4, blockSize, rowPitch, size))
+
+
+def imageUntile360Raw(data, width, height, bpp):
+    width, height, bpp = pyarg.cint(width), pyarg.cint(height), pyarg.cint(bpp)
+    if width < 1 or height < 1 or bpp < 1:
+        _fail("Bad params.")
+    src = _buffer(data)
+    size = width * height * bpp
+    if len(src) < size:
+        _fail("Bad array size.")
+    return _out(tiling.untile360(src, width, height, bpp, width * bpp, size))
+
+
+def _morton(data, width, height, bpp, flags, fromMorton):
+    width, height, bpp = pyarg.cint(width), pyarg.cint(height), pyarg.cint(bpp)
+    flags = pyarg.cint(flags) & 0xFFFFFFFF
+    if width < 1 or height < 1:
+        _fail("Bad params.")
+    src = _get(data)
+    if src is None or not len(src):
+        _fail("Bad data.")
+    pixels = width * height
+    if bpp < 1:
+        bpp = len(src) // pixels
+        if bpp < 1:
+            _fail("Bytes per pixel is less than 1 based on array size.")
+    else:
+        need = pixels * bpp
+        if len(src) < need:
+            _fail("Array not large enough for specified image. (%d > %d)" % (need, len(src)))
+    if fromMorton:
+        flags |= tiling.MORTONFLAG_FROM_MORTON
+    return _out(tiling.mortonOrder(src, width, height, bpp, flags))
+
+
+def imageFromMortonOrder(data, width, height, bpp=0, flags=0):
+    """Linear image data from Morton order (Image_MortonOrderEx); bpp 0 derives the bytes
+    per pixel from the size, flag 2 interleaves y first."""
+    return _morton(data, width, height, bpp, flags, True)
+
+
+def imageToMortonOrder(data, width, height, bpp=0, flags=0):
+    """Morton ordered image data from linear (Image_MortonOrderEx)."""
+    return _morton(data, width, height, bpp, flags, False)
+
+
+def _console(data, width, height, bpp):
+    width, height, bpp = pyarg.cint(width), pyarg.cint(height), pyarg.cint(bpp)
+    if width < 1 or height < 1 or bpp == 0:
+        _fail("Bad params.")
+    src = _get(data)
+    if src is None or not len(src):
+        _fail("Bad data.")
+    return src, width, height, bpp
+
+
+def imageUntwiddlePSP(data, width, height, bpp):
+    """PSP texture data (16-byte x 8-row blocks) to linear; data too small for the image
+    comes back unchanged."""
+    src, width, height, bpp = _console(data, width, height, bpp)
+    return _out(tiling.swizzlePSP(src, width, height, bpp, False))
+
+
+def imageTwiddlePSP(data, width, height, bpp):
+    src, width, height, bpp = _console(data, width, height, bpp)
+    return _out(tiling.swizzlePSP(src, width, height, bpp, True))
+
+
+def imageUntwiddlePS2(data, width, height, bpp):
+    """PS2 GS swizzled texture data to linear: bpp 4, 8, 16, 32, or -8 / -16 (PSMT8 through GS
+    memory, PSMCT16S); other depths come back unchanged (the engine only warns)."""
+    src, width, height, bpp = _console(data, width, height, bpp)
+    return _out(tiling.swizzlePS2(src, width, height, bpp, False))
+
+
+def imageTwiddlePS2(data, width, height, bpp):
+    src, width, height, bpp = _console(data, width, height, bpp)
+    return _out(tiling.swizzlePS2(src, width, height, bpp, True))
+
+
+def imagePS2WriteAndReadback32(data, writeWidth, writeHeight, width, height, bpp):
+    """Data written into GS memory as a PSMCT32 rectangle, read back as a width x height
+    image of bpp bits (Noesis_WriteAndReadbackPS2Explicit32)."""
+    writeWidth, writeHeight = pyarg.cint(writeWidth), pyarg.cint(writeHeight)
+    src, width, height, bpp = _console(data, width, height, bpp)
+    return _out(tiling.ps2WriteAndReadback32(src, writeWidth, writeHeight, width, height, bpp))
 
 
 # --- resampling (the engine's shared bilinear/bicubic resampler 14004c5f0; Box and Nearest

@@ -14,7 +14,10 @@ from rapi.imageops import (imageDecodeRaw, imageDecodeDXT, imageDecodeRawPal, im
     imageSwapChannelRGBA32, imageCopyChannelRGBA32, imageShiftUpTo8, imageToLinear, imageToGamma,
     imageNormalSwizzle, imageExpandU8Normals, imagePackU8Normals, imageGetDDSFromDXT,
     imageGetTGAFromRGBA32, imageWritePNGBuffer,
-    imageInterpolatedSample, imageKernelProcess, imageGetTexRGBAFloat)
+    imageInterpolatedSample, imageKernelProcess, imageGetTexRGBAFloat,
+    imageUntile360DXT, imageUntile360Raw, imageFromMortonOrder, imageToMortonOrder,
+    imageUntwiddlePSP, imageTwiddlePSP, imageUntwiddlePS2, imageTwiddlePS2,
+    imagePS2WriteAndReadback32)
 from rapi.decomp import (decompInflate, getInflatedSize, compressDeflate, decompLZMA, decompLZ4,
     decompLZO, decompPRS, getPRSSize, decompLZNT1, getLZNT1Size, decompLZS01)
 from rapi.Context import Context
@@ -156,32 +159,11 @@ def imageDXTRemoveFlatFractionBlocks(*args):
 def imageEncodeDXT(data, sourcePixelStrideInBytes, width, height, encodeFormat):
     logNotImplementedMethod('imageEncodeDXT', locals())
 
-def imageFromMortonOrder(data, width, height, dxtBlockBytes):
-    logNotImplementedMethod('imageFromMortonOrder', locals())
-
 def imageGaussianBlur(data, width, height, unk_2_0):
     logNotImplementedMethod('imageGaussianBlur', locals())
 
 def imageNormalMapFromHeightMap(data, width, height, unk_2_0, unk_1_0):
     logNotImplementedMethod('imageNormalMapFromHeightMap', locals())
-
-def imageToMortonOrder(sourceImageArray, width, height, bytesPerPixel = None, length = None, additionalFlags = None):
-    logNotImplementedMethod('imageToMortonOrder', locals())
-
-def imageTwiddlePS2(*args):
-    logNotImplementedMethod('imageTwiddlePS2', locals())
-
-def imageUntile360DXT(data, width, height, unk):
-    logNotImplementedMethod('imageUntile360DXT', locals())
-
-def imageUntile360Raw(data, width, height, unk_4):
-    logNotImplementedMethod('imageUntile360Raw', locals())
-
-def imageUntwiddlePS2(*args):
-    logNotImplementedMethod('imageUntwiddlePS2', locals())
-
-def imageUntwiddlePSP(*args):
-    logNotImplementedMethod('imageUntwiddlePSP', locals())
 
 # --- rpgeo contexts (rapi/Context.py; construction rapi/rpgbuild.py, passes rapi/rpgeo.py) ---
 
