@@ -158,9 +158,7 @@ imageEncodeETC = notImplemented("rapi.imageEncodeETC",
 imageEncodeASTC = notImplemented("rapi.imageEncodeASTC",
     "Noesis embeds the full ARM astcenc 1.x encoder (noesis_misc.dll); not ported")
 
-def imageDecodePVRTC(data, width, height, bitsPerPixel, decodeFlags = 0):
-    # TODO: not a real decode yet: returns a 1/8-size image of the blocks' colour A (see TODO)
-    return pvr.decode(data, width, height, bitsPerPixel)
+from rapi.pvr import imageDecodePVRTC
 
 # --- rpgeo contexts (rapi/Context.py; construction rapi/rpgbuild.py, passes rapi/rpgeo.py) ---
 

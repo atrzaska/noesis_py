@@ -16,7 +16,7 @@ On a screenshot you can see a PMX model loaded with `fmt_MikuMikuDance_pmx.py` n
 - direnv
 - a GPU with Metal, Vulkan or Direct3D 12 for the preview (wgpu)
 
-`setup` installs the Python packages (requirements.txt) into `pip/`: numpy, bitstring, wgpu,
+`setup` installs the Python packages (requirements.txt) into `pip/`: numpy, wgpu,
 rendercanvas and glfw (the preview). Image files (PNG, JPEG, BMP, TGA, GIF, DDS) are decoded and
 the preview's text is rendered in Python and numpy, with the fonts bundled in `lib/fonts`.
 

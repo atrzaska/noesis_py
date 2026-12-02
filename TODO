@@ -17,6 +17,3 @@ list):
   SANITIZEWEIGHTS/UNSAFE are stored but not acted on, rpgConstructModelSlim builds the full
   model.
 - The preview doesn't play morphs or use tangents (fixed-function path).
-- imageDecodePVRTC (rapi/pvr.py) doesn't really decode: it returns colour A of each 8x8 area
-  as an image 1/8 the width and height. openoesis (formerly noesis_rs) has a port of Noesis'
-  own decoder (crates/openoesis-core/src/image_codecs/pvrtc.rs) to follow if this is ever needed.

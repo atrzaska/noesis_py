@@ -102,7 +102,7 @@ class SanaeParser(object):
 
         pvr = PVRTCImage(NoeBitStream(texData))
         pvr.parseImageInfo()
-        tex = NoeTexture("pvrtex", pvr.w/8, pvr.h/8, pvr.decode(), noesis.NOESISTEX_RGBA32)
+        tex = NoeTexture("pvrtex", pvr.w, pvr.h, pvr.decode(), noesis.NOESISTEX_RGBA32)
         tex.name = texName
         self.texList.append(tex)
 
