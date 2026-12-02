@@ -3,6 +3,7 @@ writeModel handler (after writing their textures next to the output, openoesis/t
 animations with a writeAnim handler, images with writeRGBA handlers or the built-in writers.
 Ported from openoesis' app.py/host.py."""
 import os
+import sys
 
 import inc_noesis
 import noesis
@@ -45,8 +46,11 @@ def exportModels(models, outPath):
     """Write models with the output extension's writeModel handler; with several models the
     file names get an index. The writers get the meshes rpgeo would have built
     (openoesis.model.exportModel). Returns the handler, or None if none could write them."""
-    from openoesis import exportreport, model, texexport
+    from openoesis import exportpass, exportreport, model, texexport
 
+    # the engine's model pass for exports (-scale, -rotate, -smoothnorm, ...; openoesis.exportpass)
+    if canWriteModels(outPath):
+        models = exportpass.run(models, sys.stdout.write)
     for handler in noesis.host.handlersFor(outPath):
         if handler.writeModel is None:
             continue

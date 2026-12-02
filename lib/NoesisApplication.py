@@ -49,16 +49,15 @@ def viewerOptions(options):
 
 
 def optionArgs():
-    """{option name: whether it takes an argument} of noesis_py's options, Noesis' texture
-    export options (openoesis/texexport.py), -smoothnorm (openoesis/smoothnorm.py) and the
-    options plugins registered with noesis.addOption. Needs the plugins loaded."""
-    from openoesis import smoothnorm, texexport
+    """{option name: how many argument tokens it takes} of noesis_py's options, the Noesis
+    built-in ones noesis_py applies (openoesis/builtin_options.py; -rotate takes 3) and the
+    options plugins registered with noesis.addOption (0 or 1). Needs the plugins loaded."""
+    from openoesis import builtin_options
 
-    out = dict(OUTPUT_OPTIONS)
-    out.update(VIEWER_OPTIONS)
-    out.update(texexport.OPTIONS)
-    out.update(smoothnorm.OPTIONS)
-    out.update(noesis.host.options())
+    out = {o: int(n) for o, n in OUTPUT_OPTIONS.items()}
+    out.update({o: int(n) for o, n in VIEWER_OPTIONS.items()})
+    out.update({o: int(n) for o, n in builtin_options.options().items()})
+    out.update({o: int(bool(n)) for o, n in noesis.host.options()})
     return out
 
 
@@ -81,8 +80,8 @@ def takeAppArgs(tokens):
 
 def splitArgs(tokens):
     """Split command-line tokens into (files, option tokens), keeping their order: a token
-    starting with '-' is an option, and the token after an option that takes an argument is
-    its argument (even if it starts with '-'). Unknown options are kept (parseOptions reports
+    starting with '-' is an option, and the tokens after an option that takes arguments are
+    its arguments (even if they start with '-'). Unknown options are kept (parseOptions reports
     them)."""
     wantsArg = optionArgs()
     files, options, i = [], [], 0
@@ -93,29 +92,41 @@ def splitArgs(tokens):
             files.append(t)
             continue
         options.append(t)
-        if wantsArg.get(t) and i < len(tokens):
-            options.append(tokens[i])
-            i += 1
+        n = min(wantsArg.get(t, 0), len(tokens) - i)
+        options += tokens[i:i + n]
+        i += n
     return files, options
 
 
 def parseOptions(tokens):
-    """Option tokens (-name [arg] ...) as ({name: arg or None}, errors); unknown options and a
-    missing argument are errors ("unknown option -x", "option -x needs an argument")."""
+    """Option tokens (-name [arg ...] ...) as ({name: value}, errors); unknown options and
+    missing arguments are errors ("unknown option -x", "option -x needs an argument"). The
+    value is None without an argument, the argument, or a tuple of them for an option taking
+    several (-rotate). Built-in options Noesis keeps every use of (builtin_options.repeatable(),
+    e.g. -brem, -animfilter) get a list of the values in command-line order; any other option
+    given twice keeps the last. As openoesis' app.parseOptions."""
+    from openoesis import builtin_options
+
     wantsArg = optionArgs()
+    repeat = builtin_options.repeatable()
     options, errors, i = {}, [], 0
     while i < len(tokens):
         name = tokens[i]
         i += 1
         if name not in wantsArg:
             errors.append("unknown option " + name)
-        elif not wantsArg[name]:
-            options[name] = None
-        elif i >= len(tokens):
-            errors.append("option %s needs an argument" % name)
+            continue
+        n = wantsArg[name]
+        if i + n > len(tokens):
+            errors.append("option %s needs %s" % (name, "an argument" if n == 1 else "%d arguments" % n))
+            i = len(tokens)
+            continue
+        value = None if n == 0 else tokens[i] if n == 1 else tuple(tokens[i:i + n])
+        i += n
+        if name in repeat:
+            options.setdefault(name, []).append(value)
         else:
-            options[name] = tokens[i]
-            i += 1
+            options[name] = value
     return options, errors
 
 
@@ -188,7 +199,7 @@ class NoesisApplication:
         stem, ext = os.path.splitext(output)
         for i, file in enumerate(files):
             self.models, self.textures = [], []
-            if not self.loadFile(file, images=True):
+            if not self.loadFile(file, images=True, preview=False):
                 failed = True
                 continue
             path = output if len(files) == 1 else "%s%d%s" % (stem, i, ext)
@@ -205,13 +216,13 @@ class NoesisApplication:
                 arg = " <arg>" if flags & noesis.OPTFLAG_WANTARG else ""
                 print("  %s%s  %s" % (name, arg, description))
 
-    def loadFile(self, file, images=False):
+    def loadFile(self, file, images=False, preview=True):
         """Loads a model file with the first registered handler that accepts it (like Noesis);
         the models go to self.models. A handler may hand the data to another one with
         rapi.deferToOtherHandler, from its type check or its load callback. With `images`, an
         image file no model handler takes is loaded into self.textures (image handlers, else
         the built-in readers). Returns the handler (True for a built-in image reader), or
-        None."""
+        None. `preview`: a load for the viewer (False for a conversion)."""
         handlers = [h for h in noesis.host.handlersFor(file) if h.loadModel]
         if not handlers and not images:
             print("File format not supported")
@@ -244,9 +255,11 @@ class NoesisApplication:
                 options = NoesisPreviewOptions.PreviewOptions.afterLoad(rapi.previewOptions)
             if not ok and not models:  # Noesis wants 1; tolerate plugins returning None
                 continue
-            # the engine's pass over a loaded model: -smoothnorm
-            from openoesis import smoothnorm
-            smoothnorm.apply(models, sys.stdout.write)
+            if preview:
+                # noesis_py: -smoothnorm smooths the preview too (Noesis smooths only exports,
+                # in the model pass: exporter.exportModels / openoesis.exportpass)
+                from openoesis import smoothnorm
+                smoothnorm.apply(models, sys.stdout.write)
             self.models.extend(models)
             self.files.append(NoesisPreviewOptions.PreviewFile(file, models, options))
             return handler

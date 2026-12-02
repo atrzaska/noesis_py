@@ -173,3 +173,21 @@ def test_plugin_built_lists(clean_state):
     clean_state.invokedOptions["-smoothnorm"] = "0.5"
     smoothnorm.apply([mdl])
     assert [tuple(n) for n in mesh.normals] == [(0.0, 0.0, 1.0)] * 3
+
+
+def test_conversion_smooths_in_the_export_pass(clean_state, tmp_path):
+    """A conversion load stays flat; the export pass (openoesis.exportpass, Noesis' model pass)
+    smooths, with the same normals as the preview."""
+    from openoesis import exportpass
+
+    fmt_stl.registerNoesisTypes()
+    path = tmp_path / "cube.stl"
+    path.write_bytes(cubeSTL())
+    clean_state.invokedOptions["-smoothnorm"] = "0.1"
+    loader = app.NoesisApplication()
+    loader.loadFile(str(path), preview=False)
+    flat = model.meshArrays(loader.models[0].meshes[0])["normals"]
+    assert np.all(np.sum(np.abs(flat) == 1, axis=1) == 1)
+    models = exportpass.run(loader.models, lambda text: None)
+    a = model.meshArrays(models[0].meshes[0])
+    assert np.array_equal(a["normals"], reference([(a["positions"], a["triangles"], [])], 0.1)[0])
