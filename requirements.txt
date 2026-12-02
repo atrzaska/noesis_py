@@ -1,4 +1,3 @@
-pygame-ce>=2.5  # drop-in pygame fork: fonts for the preview's overlays, image files (wheels with image support for current Python)
 wgpu==0.33.0  # the preview's renderer (WebGPU: Metal / Vulkan / D3D12)
 rendercanvas==3.0.1  # the preview window (its glfw backend)
 glfw==2.11.0  # rendercanvas' window backend (wheels ship the glfw library)
