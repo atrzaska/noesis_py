@@ -332,6 +332,23 @@ def imageNormalMapFromHeightMap(data, width, height, heightScale, texelScale, fl
     return out
 
 
+def imagePrefilterRoughness(data, width, height, channel, scale, normals, normalsWidth,
+                            normalsHeight, kind, flags):
+    """Roughness channel `channel` of an RGBA32 image widened by the variance of a larger
+    float32 xyz normal map (kind 1: Toksvig through Blinn-Phong, else vMF; flags & 1:
+    smoothness)."""
+    width, height, channel = pyarg.cint(width), pyarg.cint(height), pyarg.cint(channel)
+    scale = pyarg.f32(pyarg.double(scale))
+    normalsWidth, normalsHeight = pyarg.cint(normalsWidth), pyarg.cint(normalsHeight)
+    kind, flags = pyarg.cint(kind), pyarg.cint(flags)
+    src, nrm = _get(data), _get(normals)
+    if (src is None or nrm is None or len(src) < width * height * 4 or channel > 3
+            or len(nrm) < normalsWidth * normalsHeight * 12):
+        _fail("Bad parms.")
+    return filters.prefilterRoughness(src, width, height, channel, scale, nrm, normalsWidth,
+                                      normalsHeight, kind, flags)
+
+
 # --- resampling (the engine's shared bilinear/bicubic resampler 14004c5f0; Box and Nearest
 # from noesis.dll) ---
 

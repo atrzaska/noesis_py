@@ -114,10 +114,12 @@ NoesisPython's RuntimeError messages; `lib/noesis/splines.py` has the glyph spli
 (`char_splines.bin`, the engine's glyph table) and splineToMeshBuffers.
 
 `lib/util/` holds non-API helpers, notably `logNotImplementedMethod(name, args)` which prints only
-when `DEBUG=true` — every stub calls it so you can see what a given plugin actually needs — and
-`notImplemented(name, reason)`, the stand-in for functions openoesis leaves out on purpose
-(spec/unimplemented.json): calling it raises RuntimeError("rapi.X is not implemented in
-noesis_py (reason)").
+when `DEBUG=true` — every stub calls it so you can see what a given plugin actually needs.
+Functions openoesis leaves out on purpose (its `spec/unimplemented.json`) are
+`util.notImplemented("module.name", reason)` stubs raising the same RuntimeError reason.
+`lib/noesis/hardware.py` has the serial ports (termios, `lib/openoesis/serialport.py`) and
+the USB/desktop capture/VR/debugger fallbacks, `lib/noesis/jaguar.py` the Jaguar RISC
+disassembler, `lib/rapi/elfloader.py` the ELF loader (`lib/openoesis/elf.py`).
 
 ### rpgeo (`lib/rapi/Context.py`, `rpgbuild.py`, `rpgeo.py`, `rpgimm.py`, `tristrip.py`)
 Ported from openoesis (`crates/openoesis-core/src/rpgeo*.rs`, `tristrip.rs`, the

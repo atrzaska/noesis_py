@@ -310,3 +310,14 @@ def test_draw_text_8x8():
     blank = bytearray(16 * 8 * 4)
     rapi.imageDrawText8x8(blank, 16, 8, 0, 0, 0, (255, 255, 255, 255), " ")
     assert not any(blank)
+
+
+def test_prefilter_roughness_constant_normals_keeps_roughness():
+    rough = bytes([128, 0, 0, 255]) * 4
+    normals = struct.pack("<3f", 0.0, 0.0, 1.0) * 4
+    out = rapi.imagePrefilterRoughness(rough, 2, 2, 0, 1.0, normals, 2, 2, 0, 0)
+    assert type(out) is bytearray and len(out) == 16
+    assert all(abs(out[i * 4] - 128) <= 2 for i in range(4))
+    with pytest.raises(RuntimeError, match="Bad parms."):
+        rapi.imagePrefilterRoughness(rough, 2, 2, 4, 1.0, normals, 2, 2, 0, 0)
+

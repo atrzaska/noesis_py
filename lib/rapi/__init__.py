@@ -18,7 +18,7 @@ from rapi.imageops import (imageDecodeRaw, imageDecodeDXT, imageDecodeRawPal, im
     imageEncodeDXT, imageDXTRemoveFlatFractionBlocks, imageUntile360DXT, imageUntile360Raw,
     imageFromMortonOrder, imageToMortonOrder, imageUntwiddlePSP, imageTwiddlePSP,
     imageUntwiddlePS2, imageTwiddlePS2, imagePS2WriteAndReadback32, imageGaussianBlur,
-    imageNormalMapFromHeightMap)
+    imageNormalMapFromHeightMap, imagePrefilterRoughness)
 from rapi.decomp import (decompInflate, getInflatedSize, compressDeflate, decompLZMA, decompLZ4,
     decompLZO, decompPRS, getPRSSize, decompLZNT1, getLZNT1Size, decompLZS01, decompLZO2,
     decompPuff, decompBlast, decompFPK, decompLZHMelt, getLZHMeltSize, decompXMemLZX)
@@ -32,7 +32,8 @@ import rapi.rpgeo
 from rapi.crypto import decryptAES, encryptAES
 from rapi.audio import decodeADPCMBlock, decodeXboxADPCMBlock
 from rapi.splines import splineToMeshBuffers
-from rapi.mathfn import swapEndianArray, beckmannToBlinnPhong, blinnPhongToBeckmann
+from rapi.mathfn import (swapEndianArray, beckmannToBlinnPhong, blinnPhongToBeckmann,
+    scaleAndBiasPackedFloats, tangentMatricesToTan4)
 from rapi.host import (getInputName, getOutputName, getLastCheckedName, checkFileExt,
     getLocalFileName, getExtensionlessName, getDirForFilePath, checkFileExists, loadIntoByteArray,
     loadPairedFile, loadPairedFileOptional, loadPairedFileGetPath, lastCheckedPartialChecksum,
@@ -58,6 +59,12 @@ from rapi.imagetiles import (imageUntileBlockLinearGOB, imageTileBlockLinearGOB,
     imageJaguarClosestWidth, imageDrawText8x8, imagePSXDecodeVideoFrame, imagePSXMDEC,
     mw_tw_dmagfxcopy)
 from util import logNotImplementedMethod, notImplemented
+from rapi.elfloader import (elfLoaderInit, elfLoaderFree, elfLoaderLoadData, elfLoaderLoadPath,
+    elfLoaderSymbolCount, elfLoaderSymbolInfo, elfLoaderSectionCount, elfLoaderSectionInfo,
+    elfLoaderResetLoadedSectionSize, elfLoaderReadMemory)
+
+imageTransformTangentSpaceNormals = notImplemented("rapi.imageTransformTangentSpaceNormals",
+    "needs Noesis' software UV-space rasterizer and dilation pass (noesis_misc.dll); not ported")
 
 # state
 

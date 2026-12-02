@@ -54,3 +54,18 @@ def test_data_to_list_errors():
     with pytest.raises(RuntimeError, match="Provided data is not large enough"):
         rapi.dataToFloatList(bytes(4), 2, noesis.RPGEODATA_FLOAT, 0)
     assert rapi.dataToIntList(bytes(4), 0, noesis.RPGEODATA_INT, 0) == []
+def test_scale_and_bias_packed_floats():
+    src = struct.pack("<3f", 1.0, -2.0, 0.5)
+    out = rapi.scaleAndBiasPackedFloats(src, 2.0, 1.0)
+    assert type(out) is bytearray
+    assert struct.unpack("<3f", out) == (3.0, -3.0, 2.0)
+    # optional clamping
+    out = rapi.scaleAndBiasPackedFloats(src, 2.0, 1.0, -1.0, 2.5)
+    assert struct.unpack("<3f", out) == (2.5, -1.0, 2.0)
+    # NaN goes to the minimum
+    out = rapi.scaleAndBiasPackedFloats(struct.pack("<f", float("nan")), 1.0, 0.0, -4.0, 4.0)
+    assert struct.unpack("<f", out) == (-4.0,)
+    with pytest.raises(RuntimeError, match="Bad buffer or buffer size."):
+        rapi.scaleAndBiasPackedFloats(bytes(6), 1.0, 0.0)
+    with pytest.raises(RuntimeError, match="Bad buffer or buffer size."):
+        rapi.scaleAndBiasPackedFloats(b"", 1.0, 0.0)

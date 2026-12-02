@@ -198,3 +198,14 @@ def test_builtin_png_writer_is_the_engines():
     png = textures.encodePNG(rgba, 64, 48)
     assert png == bytes(rapi.imageWritePNGBuffer(rgba, 64, 48))
     assert textures.builtinRead(png, ".png") is not None
+
+
+def test_save_image_from_texture(image_plugins, tmp_path):
+    # openoesis' test_save_image_rgba_and_from_texture: saveImageRGBA with the options unused
+    rgba = bytes([10, 20, 30, 255, 40, 50, 60, 128])
+    tex = inc_noesis.NoeTexture("t", 2, 1, rgba, noesis.NOESISTEX_RGBA32)
+    for options in ((), ("-opt",)):
+        path = str(tmp_path / "b.tga")
+        assert noesis.saveImageFromTexture(path, tex, *options) is True
+        assert bytes(rapi.imageGetTexRGBA(noesis.loadImageRGBA(path))) == rgba
+    assert noesis.saveImageFromTexture(str(tmp_path / "e.nowriter"), tex) is False

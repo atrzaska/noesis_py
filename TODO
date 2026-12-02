@@ -1,16 +1,14 @@
-Known gaps (checked 2026-11-27 against openoesis' spec/api.json, the NoesisPython.dll function
+Known gaps (checked 2026-12-02 against openoesis' spec/api.json, the NoesisPython.dll function
 list):
 
-- noesis: 267 official functions, 0 stubs; 37 missing, all hardware/UI ones (usb*, com*,
-  desktopCap*, VR menu, debugger, jaguar*Disassemble) and saveImageFromTexture.
-- rapi: 318 official functions, 0 stubs, 27 missing, 7 left out on purpose as in openoesis
-  (they raise RuntimeError with openoesis' reason: imageTile/UntileAMDR600,
-  imageTile/UntileAMDRDNA, imageCalculateAMDRDNAMipInfo (AMD AddrLib), imageJaguarDecodeBPEG,
-  imageJaguarGetBPEGSize (an embedded Jaguar emulator)). imageEncodeDXT does BC1-BC5 only
-  (BC6H/BC7 raise "DXT encoding error.", as in openoesis).
-  Missing: ASTC/ETC/PICA200 ETC1 codecs, imagePrefilterRoughness,
-  imageTransformTangentSpaceNormals, ELF loader, LZJag/SegaChanSA/RNC/Huffman,
-  scaleAndBiasPackedFloats, tangentMatricesToTan4.
+- noesis: 267 official functions, 0 missing; 1 raises "not implemented" as in openoesis
+  (jaguarM68KDisassemble: Musashi). The hardware/UI ones follow openoesis: serial ports over
+  termios (lib/openoesis/serialport.py, none on Windows), usb*/desktopCap*/VR menu/debugger
+  return Noesis' failure values.
+- rapi: 318 official functions, 59 missing, 1 raises "not implemented" as in openoesis
+  (imageTransformTangentSpaceNormals). imageEncodeDXT does BC1-BC5 only (BC6H/BC7 raise
+  "DXT encoding error.", as in openoesis).
+  Missing: ASTC/ETC/PICA200 codecs, console tile/tiling helpers, LZJag/SegaChanSA/RNC/Huffman.
 - rpgeo (rapi/Context.py, rpgbuild.py, rpgeo.py) follows openoesis, and with it openoesis'
   approximations: rpgGetVertexCount after rpgOptimize counts the meshes' vertices (the engine's
   pool keeps the vertices only dropped triangles reached), RPGOPT_DERIVEBONEORIS/FILLINWEIGHTS/

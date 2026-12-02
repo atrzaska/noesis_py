@@ -228,3 +228,123 @@ def test_user_prompt_value_types(monkeypatch):
     with pytest.raises(RuntimeError, match=r"^noesis.userPrompt called with unsupported value type\.$"):
         noesis.userPrompt(8, "T", "P", "x")
 
+
+
+# --- hardware and UI (openoesis' tests: Noesis' failure values where noesis_py has no backend) ---
+
+def test_ui_registrations():
+    fn = lambda: None  # noqa: E731
+    assert type(noesis.registerVrMenuItem("vr", fn)) is int
+    assert noesis.enterCustomVrMenuState(fn, fn, fn) is None
+    assert noesis.setCustomVrMenuItem(0) is None
+    assert type(noesis.registerDebuggerDataHandler("dbg", fn)) is int
+    assert type(noesis.registerDebuggerTickCallback(fn)) is int
+
+
+def test_debugger_fallbacks():
+    assert noesis.debuggerReadData(0, 4) is None
+    assert noesis.debuggerWriteData(0, b"\0") is False
+
+
+def test_desktop_capture_fallbacks():
+    assert noesis.desktopCapStart(0, 0, 0, 0) is False
+    assert noesis.desktopCapGetOldestBuffer() is None
+    assert noesis.desktopCapAvailableBufferCount() == 0
+    assert noesis.desktopCapEnd() is None
+    assert noesis.desktopCapClearOldestBuffer() is None
+    assert noesis.desktopCapClearOldestBufferIfAvailable(1) is None
+
+
+def test_com_port_paths_shape():
+    paths = noesis.comGetPortPaths()
+    assert type(paths) is list
+    for i, entry in enumerate(paths):
+        assert type(entry) is tuple and len(entry) == 2
+        assert entry[0] == i and type(entry[1]) is str
+
+
+def test_com_unknown_handle():
+    # an unknown or closed port handle is not an error
+    assert noesis.comOpenPort(10 ** 6) == -1
+    assert noesis.comGetInfo(12345) is None
+    assert noesis.comGetTimeouts(12345) is None
+    assert noesis.comRead(12345, 4) is None
+    assert noesis.comWrite(12345, b"x") == 0
+    assert noesis.comSetInfo(12345, 9600, 8, 0, 0) is None
+    assert noesis.comSetTimeouts(12345, 0, 0, 0, 0, 0) is None
+    assert noesis.comClosePort(12345) is None
+    with pytest.raises(RuntimeError, match=r"^Invalid data\.$"):
+        noesis.comWrite(12345, "x")
+
+
+def test_usb_fallbacks():
+    assert noesis.usbOpenDevice("{00000000-0000-0000-0000-000000000000}", "{00000000-0000-0000-0000-000000000000}") == -1
+    for call in (lambda: noesis.usbCloseDevice(0), lambda: noesis.usbSetAltInterface(0, 0),
+                 lambda: noesis.usbGetEndpointCount(0), lambda: noesis.usbGetEndpointInfo(0, 0),
+                 lambda: noesis.usbWriteEndpoint(0, 0, b"x"), lambda: noesis.usbWriteEndpointId(0, 0, b"x"),
+                 lambda: noesis.usbReadEndpoint(0, 0, 1), lambda: noesis.usbReadEndpointId(0, 0, 1),
+                 lambda: noesis.usbControlTransfer(0, b"", 0, 0, 0, 0),
+                 lambda: noesis.usbSetEndpointTimeout(0, 0, 0), lambda: noesis.usbSetEndpointTimeoutId(0, 0, 0)):
+        with pytest.raises(RuntimeError, match=r"^Invalid device handle\.$"):
+            call()
+
+
+def test_jaguar_risc_disassemble():
+    r = noesis.jaguarRISCDisassemble(bytes([0x00, 0x00]), 0)
+    assert type(r) is tuple and r == (2, "add r0,r0")
+    assert noesis.jaguarRISCDisassemble(bytearray([0x98, 0x01, 0x34, 0x12, 0x00, 0x00]), 0) == (
+        6, "movei #$00003412,r1")
+    assert noesis.jaguarRISCDisassemble(b"\x00", 0) is None  # not enough data
+    with pytest.raises(RuntimeError, match=r"^Invalid bytes/array type specified\.$"):
+        noesis.jaguarRISCDisassemble("ab", 0)
+
+
+def test_jaguar_risc_formats():
+    # openoesis-core jaguar_risc.rs' unit test
+    from noesis.jaguar import disassemble
+
+    def one(op, src, dst, gpu):
+        w = op << 10 | src << 5 | dst
+        return disassemble(struct.pack(">H", w), 1, gpu)[1]
+
+    assert one(0, 1, 2, True) == "add r1,r2"
+    assert one(2, 0, 3, True) == "addq #32,r3"
+    assert one(24, 4, 3, True) == "shlq #28,r3"
+    assert one(31, 0x1f, 3, True) == "cmpq #-1,r3"
+    assert one(41, 5, 6, True) == "load (r5),r6"
+    assert one(47, 5, 6, True) == "store r6,(r5)"
+    assert one(43, 2, 6, True) == "load (r14+8),r6"
+    assert one(60, 2, 6, False) == "store r6,(r14+r2)"
+    assert one(52, 3, 0x02, True) == "jump z,(r3)"
+    assert one(53, 0x1e, 0x15, True) == "jr !z!n,-4"
+    assert one(53, 1, 0, True) == "jr 2"
+    assert one(57, 0, 0, True) == "nop"
+    assert one(63, 1, 4, True) == "unpack r4"
+    assert one(63, 1, 4, False) == "addqmod #1,r4"
+    assert one(62, 0, 0, False) == "invalid"
+    assert disassemble(bytes([0x98, 0x05, 0x56, 0x78, 0x12, 0x34]), 1, True) == (6, "movei #$12345678,r5")
+    assert disassemble(bytes([0xe4, 0, 0xe4, 0]), 2, True) == (4, "nop\nnop\n")
+    assert disassemble(bytes([0]), 1, True) is None
+
+
+# --- functions left out on purpose (openoesis' spec/unimplemented.json) ---
+
+UNIMPLEMENTED = [
+    ("noesis.jaguarM68KDisassemble", "Noesis uses the Musashi 68k disassembler; not ported"),
+    ("rapi.imageTransformTangentSpaceNormals",
+     "needs Noesis' software UV-space rasterizer and dilation pass (noesis_misc.dll); not ported"),
+]
+
+
+@pytest.mark.parametrize("qualified, reason", UNIMPLEMENTED)
+def test_unimplemented_functions_raise(qualified, reason):
+    import sys
+    module, name = qualified.split(".")
+    fn = getattr(sys.modules[module], name)
+    message = "%s is not implemented in noesis_py (%s)" % (qualified, reason)
+    with pytest.raises(RuntimeError) as e:
+        fn()
+    assert str(e.value) == message
+    with pytest.raises(RuntimeError):
+        fn(b"\0" * 16, 1, 2, 3)
+    assert fn.__noesis_stub__ is True and fn.__name__ == name

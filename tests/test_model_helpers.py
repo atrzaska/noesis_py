@@ -6,6 +6,7 @@ import numpy as np
 import pytest
 
 import inc_noesis
+import noesis
 import rapi
 
 
@@ -72,3 +73,38 @@ def test_decode_packed_errors():
         rapi.decodeTangents32(b"\0" * 4, 4, 10, 10, 10, -3, 0)
 
 
+
+
+# --- tangentMatricesToTan4 ---
+
+def tan4(n, t, b, flags=None):
+    args = [len(n) // 3, struct.pack("<%df" % len(n), *n), noesis.RPGEODATA_FLOAT, 12,
+            struct.pack("<%df" % len(t), *t), noesis.RPGEODATA_FLOAT, 12,
+            struct.pack("<%df" % len(b), *b), noesis.RPGEODATA_FLOAT, 12]
+    if flags is not None:
+        args.append(flags)
+    return floats(rapi.tangentMatricesToTan4(*args))
+
+
+def test_tan4_sign():
+    # w is the sign of cross(normal, tangent) . bitangent
+    assert tan4([0, 0, 1, 0, 0, 1], [1, 0, 0, 1, 0, 0], [0, 1, 0, 0, -1, 0]) == [1, 0, 0, 1, 1, 0, 0, -1]
+
+
+def test_tan4_types_and_strides():
+    n = struct.pack("<3h", 0, 0, 32767) + b"\0\0"
+    t = struct.pack("<3B", 255, 128, 128) + b"\0"
+    b = struct.pack("<3f", 0, -1, 0)
+    out = floats(rapi.tangentMatricesToTan4(1, n, noesis.RPGEODATA_SHORT, 8, t, noesis.RPGEODATA_UBYTE, 4,
+                                            b, noesis.RPGEODATA_FLOAT, 12))
+    assert out[3] == -1
+    assert out[0] > 0.99
+
+
+def test_tan4_errors():
+    with pytest.raises(RuntimeError, match="^Bad vertex count$"):
+        tan4([], [], [])
+    with pytest.raises(RuntimeError, match="^Failed to acquire buffer bytes$"):
+        rapi.tangentMatricesToTan4(1, b"", 0, 12, b"\0" * 12, 0, 12, b"\0" * 12, 0, 12)
+    with pytest.raises(RuntimeError, match="^Not enough bytes in one or more of the provided buffers$"):
+        rapi.tangentMatricesToTan4(2, b"\0" * 12, 0, 12, b"\0" * 24, 0, 12, b"\0" * 24, 0, 12)
