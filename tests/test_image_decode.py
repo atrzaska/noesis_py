@@ -491,7 +491,6 @@ def test_decode_pica200_etc1_matches_tiled_etc1():
     assert out[3] == 255
 
 
-@pytest.mark.skip(reason="PVRTC/ETC/PICA200/ASTC decoders are not ported to noesis_py")
 def test_decode_astc_void_extent():
     # void-extent block: 0xDFC header, then RGBA as UNORM16
     blk = bytes([0xFC, 0xFD, 0xFF, 0xFF, 0xFF, 0xFF, 0xFF, 0xFF]) + struct.pack("<4H", 0xFFFF, 0, 0x8000, 0xFFFF)
