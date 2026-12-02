@@ -18,7 +18,7 @@ from rapi.imageops import (imageDecodeRaw, imageDecodeDXT, imageDecodeRawPal, im
     imageEncodeDXT, imageDXTRemoveFlatFractionBlocks, imageUntile360DXT, imageUntile360Raw,
     imageFromMortonOrder, imageToMortonOrder, imageUntwiddlePSP, imageTwiddlePSP,
     imageUntwiddlePS2, imageTwiddlePS2, imagePS2WriteAndReadback32, imageGaussianBlur,
-    imageNormalMapFromHeightMap)
+    imageNormalMapFromHeightMap, imagePrefilterRoughness)
 from rapi.decomp import (decompInflate, getInflatedSize, compressDeflate, decompLZMA, decompLZ4,
     decompLZO, decompPRS, getPRSSize, decompLZNT1, getLZNT1Size, decompLZS01, decompLZO2,
     decompPuff, decompBlast, decompFPK, decompLZHMelt, getLZHMeltSize, decompXMemLZX)

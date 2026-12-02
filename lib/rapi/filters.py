@@ -1,7 +1,10 @@
 """Image filters for rapi.image*: Image_GaussianBlur (noesis.dll 1800277f0) and
-Image_NormalMapFromHeightMapEx (18005c2e0) with the clamped Image_InterpolatedSample. Ported
+Image_NormalMapFromHeightMapEx (18005c2e0) with the clamped Image_InterpolatedSample, and
+imagePrefilterRoughness (the NoesisPython.dll wrapper's own filter). Ported
 from openoesis-core image_codecs/filters.rs in 32-bit float with the engine's operation order
 (per-texel loops become numpy arrays; sums keep their tap order), so the bytes match."""
+import math
+
 import numpy as np
 
 F32 = np.float32
@@ -212,4 +215,103 @@ def normalMapFromHeightMap(src, width, height, heightScale, texelScale, flags):
         val = np.where(val <= F32(255.0), val, F32(255.0))
         out[:, c] = _truncI64(val) & 0xff
     out[:, 3] = 255
+    return bytearray(out.tobytes())
+
+
+def _asI32(x):
+    """Rust's `as i32` from a float: truncation, saturating, NaN to 0."""
+    x = float(x)
+    if math.isnan(x):
+        return 0
+    if x >= 2.0 ** 31:
+        return 2 ** 31 - 1
+    if x < -2.0 ** 31:
+        return -2 ** 31
+    return int(x)
+
+
+def _log2d(v):
+    """Math_Log2 in double (ln v / ln 2): nan for negatives, -inf for 0."""
+    v = float(v)
+    if v < 0 or math.isnan(v):
+        return math.nan
+    if v == 0:
+        return -math.inf
+    return math.log(v) * (1.0 / math.log(2.0))
+
+
+def prefilterRoughness(img, width, height, channel, scale, normals, normalsWidth, normalsHeight,
+                       kind, flags):
+    """rapi.imagePrefilterRoughness (the NoesisPython.dll wrapper 18005ea20): folds the
+    variance of the normals under each texel (a float32 xyz normal map larger than the
+    roughness map by a power of two) into roughness channel `channel` of the RGBA32 `img`.
+    `kind` 1 converts through a Blinn-Phong exponent (Toksvig), otherwise a vMF lobe;
+    `flags & 1` treats the channel as smoothness. Images of equal or smaller normal
+    resolution come back unchanged. Sums keep the engine's tap order (row by row)."""
+    size = max(width, 0) * max(height, 0) * 4
+    out = np.zeros(size, dtype=U8)
+    head = np.asarray(img[:size], dtype=U8)
+    out[:len(head)] = head
+    levelsN = _asI32(_log2d(normalsWidth) + 0.5)
+    levels = _asI32(_log2d(width) + 0.5)
+    if levels >= levelsN or width <= 0 or height <= 0:
+        return bytearray(out.tobytes())
+    shift = levelsN - levels
+    n = 1 << shift
+    channelScale = F32(scale) * _f32bits(0x3b808081)  # 1/255
+    invCount = F32(1.0) / F32(n * n)
+    eps = _f32bits(0x358637bd)
+    nrm = np.asarray(normals, dtype=U8)
+    usable = len(nrm) // 4 * 4
+    flt = nrm[:usable].view("<f4")
+
+    def normal(i, c):
+        o = i * 3 + c  # float index; the engine reads 4 bytes at i * 12 + c * 4
+        ok = (o >= 0) & ((o + 1) * 4 <= len(nrm))
+        return np.where(ok, flt[np.clip(o, 0, max(len(flt) - 1, 0))] if len(flt) else F32(0), F32(0)).astype(F32)
+
+    def clamp(v, top):
+        v = np.where(v <= top, v, top)
+        return np.where(-1 < v, v, 0)
+
+    ys, xs = np.divmod(np.arange(width * height, dtype=I64), width)
+    sx = np.zeros(len(xs), dtype=F32)
+    sy = np.zeros(len(xs), dtype=F32)
+    sz = np.zeros(len(xs), dtype=F32)
+    for row in range(n):
+        ny = clamp((ys << shift) + row, normalsHeight - 1)
+        base = ny * normalsWidth
+        for col in range(n):
+            nx = clamp((xs << shift) + col, normalsWidth - 1)
+            i = base + nx
+            sx += normal(i, 0)
+            sy += normal(i, 1)
+            sz += normal(i, 2)
+    with np.errstate(divide="ignore", invalid="ignore", over="ignore"):
+        ay = sy * invCount
+        az = sz * invCount
+        length = np.sqrt(ay * ay + sx * invCount * sx * invCount + az * az)
+        o = (ys * width + xs) * 4 + channel
+        keep = (o >= 0) & (o < len(out))
+        o, length = o[keep], length[keep]
+        r = out[o].astype(F32) * channelScale
+        if flags & 1:
+            r = F32(1.0) - r
+        if kind == 1:
+            power = F32(2.0) / (r * r) - F32(2.0)
+            t = (F32(1.0) - power) * length + power
+            t = np.where(eps <= t, t, eps)
+            v = F32(2.0) / ((length / t) * power + F32(2.0))
+        else:
+            d = F32(1.0) - length * length
+            d = np.where(eps <= d, d, eps)
+            kappa = np.where(length < F32(1.0), (length * F32(3.0) - length * length * length) / d,
+                             F32(10000.0)).astype(F32)
+            k2 = kappa * F32(2.0)
+            v = F32(1.0) / np.where(eps <= k2, k2, eps) + r * r
+        res = np.sqrt(v.astype(F32))
+        if flags & 1:
+            res = F32(1.0) - res
+        res = np.where(res <= F32(1.0), np.where(res < F32(0.0), F32(0.0), res), F32(1.0)).astype(F32)
+        out[o] = (_truncI64(res * F32(255.0)) & 0xFF).astype(U8)
     return bytearray(out.tobytes())
