@@ -1,7 +1,7 @@
 // noesis_py's own shaders around the preview (preview.wgsl draws the models):
 //  - blit: the rendered preview onto the window's surface;
 //  - quad: textured, tinted rectangles in target pixels (the help icon, the key feedback and
-//    log overlays: text rendered with pygame fonts, boxes with a white texture);
+//    log overlays: text rendered by util/ttf.py, boxes with a white texture);
 //  - joint: the skeleton's joints as squares a few pixels wide (lines are preview.wgsl's
 //    vs_line / fs_line), drawn on top.
 
