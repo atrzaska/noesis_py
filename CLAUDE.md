@@ -59,7 +59,8 @@ test                            # bin/test: pytest tests/ (args go to pytest)
   `rapi/rnc.py` RNC, `rapi/huffman.py` canonical Huffman (pure-Python byte loops, ~1-10 MB/s;
   the Sega compressor's brute-force match search ~100 KB/s);
   `rapi/packed.py`: decodeNormals32/Tangents32, decodePSPVert, Edge indices, PS2 VIF. Not
-  ported yet: BC6H/BC7 encoding (openoesis has none either), PVRTC.
+  ported yet: BC6H/BC7 encoding (openoesis has none either), PVRTC, ETC/ASTC encoding (as in
+  openoesis: `util.unimplemented` stubs raising openoesis' RuntimeError).
 - Tests: `test` (bin/test) runs pytest on `tests/` (pytest comes from requirements.txt via
   `setup`). The API tests are ported from openoesis (`~/Documents/noesis_rs/tests`) and only use
   `noesis`/`rapi`/`inc_noesis`; `tests/test_noetests.py` holds values captured from real Noesis —

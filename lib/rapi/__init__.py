@@ -49,7 +49,7 @@ from rapi.host import (getInputName, getOutputName, getLastCheckedName, checkFil
     getInternalViewData, setInternalViewData)
 from rapi.bones import (multiplyBones, createBoneMap, getFlatWeights)
 from rapi.anim import (mergeKeyFramedFloats, createProceduralAnim)
-from util import logNotImplementedMethod
+from util import logNotImplementedMethod, unimplemented
 
 # state
 
@@ -120,6 +120,11 @@ def dataToFloatList(data, count, type, bigEndian, scaleBias=0):
     if type in (noesis.RPGEODATA_UBYTE, noesis.RPGEODATA_USHORT, noesis.RPGEODATA_UINT):
         out = out * np.float32(2.0) - np.float32(1.0)
     return out.astype(np.float64).tolist()
+
+imageEncodeETC = unimplemented("rapi.imageEncodeETC",
+    "Noesis embeds the full etcpack encoder (noesis_misc.dll); not ported")
+imageEncodeASTC = unimplemented("rapi.imageEncodeASTC",
+    "Noesis embeds the full ARM astcenc 1.x encoder (noesis_misc.dll); not ported")
 
 def imageDecodePVRTC(data, width, height, bitsPerPixel, decodeFlags = 0):
     # TODO: not a real decode yet: returns a 1/8-size image of the blocks' colour A (see TODO)
