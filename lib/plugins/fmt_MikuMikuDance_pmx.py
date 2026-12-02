@@ -285,6 +285,8 @@ class PmxLoader:
             matFaceCount = bs.readInt()
 
             material = NoeMaterial(name, textures[textureIndex] if 0 <= textureIndex < len(textures) else "")
+            # Noesis keeps the specular exponent in the colour's alpha
+            material.setSpecularColor(NoeVec4((specularColorRGB[0], specularColorRGB[1], specularColorRGB[2], specularity)))
             if drawingModeFlag & 0x01:
                 # MMD's "double-sided" drawing flag
                 material.flags |= noesis.NMATFLAG_TWOSIDED
@@ -800,8 +802,11 @@ def writeModel(mdl, bs):
         flags = 0x02 | 0x04 | 0x08 # ground shadow, self shadow map, self shadow
         if getattr(mat, "flags", 0) & noesis.NMATFLAG_TWOSIDED:
             flags |= 0x01
+        # specular rgb and power (Noesis' exponent in the alpha, as the reader sets it)
+        sp = getattr(mat, "specularColor", None)
+        sp = (sp[0], sp[1], sp[2], sp[3]) if sp is not None else (0.0, 0.0, 0.0, 5.0)
         out.append(pmxText(name) + pmxText(name))
-        out.append(struct.pack('<4f3ff3f', d[0], d[1], d[2], d[3], 0.0, 0.0, 0.0, 5.0, d[0] * 0.5, d[1] * 0.5, d[2] * 0.5))
+        out.append(struct.pack('<4f3ff3f', d[0], d[1], d[2], d[3], sp[0], sp[1], sp[2], sp[3], d[0] * 0.5, d[1] * 0.5, d[2] * 0.5))
         out.append(struct.pack('<B4ff', flags, 0.0, 0.0, 0.0, 1.0, 0.0)) # no edge
         tex, sph = tex
         # sphere mode 2: add (.spa)
