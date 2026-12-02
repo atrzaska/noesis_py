@@ -15,8 +15,15 @@ python/openoesis/plugin.py for the full API.
 - Export report: reportLosses(mdl, kept), reportUnrepresented(feature, count=1,
   unit="materials"); the export prints one summary line.
 - leftHandedPreference(): Noesis_GetLeftHandedPreference (setPreviewOption("swapHandedness")).
-Not here (openoesis-only): the native codecs (pngDecode, fbxParse, ...), getTextureBeingWritten,
-ddsAti2NoNormalize, pngTransIndex.
+- builtinOption(name): a Noesis built-in command-line option a writer reads (openoesis/
+  fmtopts.py: -ddsnohdr, -pngpal), None when not given.
+- getTextureBeingWritten(): the NoeTexture whose pixels a writeRGBA handler is writing, or None.
+- Texture palettes (openoesis/imageopts.py): texPaletteRgba(tex, minColors) and
+  texPaletteIndices(tex, minColors), as Noesis_GetTexPalRgba / Noesis_GetTexPalIndicesRgba:
+  the palette a NoeTexture carries (setPaletteData) with -paltransindex / -paltranscolor
+  applied, and its 8-bit indices.
+Not here (openoesis-only): the native codecs (pngDecode, fbxParse, ...), ddsAti2NoNormalize,
+pngTransIndex.
 """
 from openoesis.anim import FrameMatAnim, KeyFramedAnim, Skeleton
 from openoesis.model import engineMaterial as defaultMaterial
@@ -25,7 +32,8 @@ from openoesis.sidecar import MaterialDecoder, MaterialEncoder, applyMaterialSid
 
 __all__ = ["meshArrays", "setKeyArrays", "keyArrays", "defaultMaterial", "Skeleton", "KeyFramedAnim", "FrameMatAnim",
            "MaterialEncoder", "MaterialDecoder", "materialSidecar", "applyMaterialSidecar", "reportUnrepresented",
-           "reportLosses", "leftHandedPreference"]
+           "reportLosses", "leftHandedPreference", "builtinOption", "getTextureBeingWritten", "texPaletteRgba",
+           "texPaletteIndices"]
 
 
 def reportUnrepresented(feature, count=1, unit="materials"):
@@ -56,3 +64,40 @@ def leftHandedPreference():
             except ValueError:
                 return False
     return False
+
+
+def builtinOption(name):
+    """A Noesis built-in option of the image writers (openoesis/fmtopts.py) as given on the
+    command line: its argument, True for a flag, None when not given."""
+    import noesis
+
+    from openoesis import fmtopts
+
+    if name not in fmtopts.OPTIONS or not fmtopts.invoked(name):
+        return None
+    arg = noesis.this.invokedOptions[name]
+    return True if arg is None else arg
+
+
+def getTextureBeingWritten():
+    """The NoeTexture whose pixels the writeRGBA handler being called is writing (a model's
+    texture on export, an image conversion, noesis.saveImageRGBA), or None."""
+    from util import textures
+
+    return textures.textureBeingWritten()
+
+
+def texPaletteRgba(tex, minColors=0):
+    """Noesis_GetTexPalRgba: the palette the NoeTexture carries (setPaletteData) as RGBA32 bytes
+    of max(colour count, minColors) entries, -paltransindex / -paltranscolor applied; None
+    without one."""
+    from openoesis import imageopts
+
+    return imageopts.texPaletteRgba(tex, minColors)
+
+
+def texPaletteIndices(tex, minColors=0):
+    """Noesis_GetTexPalIndicesRgba: (texPaletteRgba, one 8-bit index per pixel), or None."""
+    from openoesis import imageopts
+
+    return imageopts.texPaletteIndices(tex, minColors)

@@ -2,7 +2,8 @@
 (loadRGBA / writeRGBA) first, then the image types Noesis reads and writes natively.
 
 Built in here: reading PNG, JPEG, BMP, TGA and GIF (with pygame, already a dependency) and DDS
-(DXT1/3/5, ATI1/2 and uncompressed, cube maps); writing PNG, TGA, BMP and DDS (RGBA32).
+(DXT1/3/5, ATI1/2 and uncompressed, cube maps); writing PNG, TGA, BMP and DDS (RGBA32), and with
+-pngpal a texture's palette as an 8-bit paletted PNG (encodePNGIndexed).
 Everything ends up as NoeTexture (ported from openoesis' textures.py)."""
 import io
 import os
@@ -244,6 +245,49 @@ def encodePNG(rgba, width, height):
             + chunk(b"IDAT", zlib.compress(bytes(raw), 6)) + chunk(b"IEND", b""))
 
 
+def encodePNGIndexed(indices, width, height, palette):
+    """The engine's paletted PNG (noesis.dll 180130ca0 with a palette, as the PNG writer uses it
+    with -pngpal; openoesis-core filters.rs write_png_indexed): 8-bit indices, PLTE with the 256
+    RGB entries of `palette` (RGBA32, at least 256 entries; missing ones are 0), tRNS with the
+    alpha of every entry up to the last one that isn't 255 (none if all are), each row
+    unfiltered (libpng's default for palette images), zlib level 1 with the default strategy,
+    the stream fed row by row and cut into IDATs of 8 KiB as libpng 1.2.5 does. openoesis runs
+    the engine's zlib 1.2.1 (ported); this uses Python's zlib, which gave the same bytes on the
+    images checked (a zlib whose level-1 output differs would still give the same image)."""
+    pal = bytes(palette[:256 * 4]).ljust(256 * 4, b"\0")
+    plte = b"".join(pal[i * 4:i * 4 + 3] for i in range(256))
+    alphas = pal[3::4]
+    last = max((i for i in range(256) if alphas[i] != 0xFF), default=None)
+    idx = bytes(indices[:width * height]).ljust(width * height, b"\0")
+    z = zlib.compressobj(1, zlib.DEFLATED, 15, 8, zlib.Z_DEFAULT_STRATEGY)
+    stream = b"".join(z.compress(b"\0" + idx[y * width:(y + 1) * width]) for y in range(height)) + z.flush()
+
+    def chunk(kind, body):
+        return struct.pack(">I", len(body)) + kind + body + struct.pack(">I", zlib.crc32(kind + body) & 0xffffffff)
+
+    out = b"\x89PNG\r\n\x1a\n" + chunk(b"IHDR", struct.pack(">IIBBBBB", width, height, 8, 3, 0, 0, 0))
+    out += chunk(b"PLTE", plte)
+    if last is not None:
+        out += chunk(b"tRNS", alphas[:last + 1])
+    for at in range(0, len(stream), 8192):
+        out += chunk(b"IDAT", stream[at:at + 8192])
+    return out + chunk(b"IEND", b"")
+
+
+def encodePNGTexture(rgba, width, height):
+    """The built-in PNG writer (18001e6b0): with -pngpal, the texture being written as a
+    paletted PNG when it carries palette data and has the size being written
+    (openoesis.imageopts.texPaletteIndices, -paltransindex / -paltranscolor applied); else RGBA."""
+    from openoesis import plugin
+
+    tex = textureBeingWritten()
+    if plugin.builtinOption("-pngpal") and tex is not None and (tex.width, tex.height) == (width, height):
+        pal = plugin.texPaletteIndices(tex, 256)
+        if pal is not None:
+            return encodePNGIndexed(pal[1], width, height, pal[0])
+    return encodePNG(rgba, width, height)
+
+
 def encodeTGA(rgba, width, height):
     import rapi
     return bytes(rapi.imageGetTGAFromRGBA32(rgba, width, height))
@@ -267,7 +311,7 @@ def encodeDDS(rgba, width, height):
     return header + pf + caps + bytes(rgba[:width * height * 4])
 
 
-BUILTIN_WRITE = {".png": encodePNG, ".tga": encodeTGA, ".bmp": encodeBMP, ".dds": encodeDDS}
+BUILTIN_WRITE = {".png": encodePNGTexture, ".tga": encodeTGA, ".bmp": encodeBMP, ".dds": encodeDDS}
 
 
 def hasWriter(path):
@@ -304,8 +348,21 @@ def writeRGBA(path, rgba, width, height):
     return True
 
 
+_beingWritten = []
+
+
+def textureBeingWritten():
+    """The NoeTexture saveTexture is writing (openoesis' plugin.getTextureBeingWritten), or
+    None when the pixels being written aren't a texture's."""
+    return _beingWritten[-1] if _beingWritten else None
+
+
 def saveTexture(path, texture):
     rgba = toRGBA32(texture)
     if rgba is None:
         return False
-    return writeRGBA(path, rgba, texture.width, texture.height)
+    _beingWritten.append(texture)
+    try:
+        return writeRGBA(path, rgba, texture.width, texture.height)
+    finally:
+        _beingWritten.pop()

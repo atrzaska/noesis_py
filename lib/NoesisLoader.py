@@ -7,6 +7,7 @@ from NoesisRenderer import meshUniform, PATH_LIGHTMAP
 import NoesisShading as shading
 import NoesisShadows
 import NoesisTangents
+import NoesisPreviewOptions
 import NoesisTextures
 # one triangulation for the viewer and the export path (strip restarts, fans)
 from rapi.Context import meshArray, triangulate
@@ -230,7 +231,7 @@ class NoesisLoader:
         self.directory = directory
         self.imageExtensions = NoesisTextures.imageExtensions(imageHandlers)
         self.imageHandlers = [h for h in imageHandlers if getattr(h, "loadRGBA", None)]
-        self.noTextureLoad = bool(options and options.flag("noTextureLoad"))
+        self.noTextureLoad = options.noTextureLoad() if options else NoesisPreviewOptions.noPreviewTex()
         self.loadedTextures = {}
         self.autoLoaded = {}
         self.renderer = None
@@ -393,7 +394,7 @@ class NoesisLoader:
         specular and occlusion maps and a cube map environment; a main PBR material with
         diffuse, normal and specular maps gets a missing cube map environment loaded
         regardless. Opacity maps are never auto-loaded. Nothing is read from disk with
-        setPreviewOption("noTextureLoad")."""
+        setPreviewOption("noTextureLoad") or -nopreviewtex."""
         def get(attr):
             return (getattr(material, attr, None) or None) if material is not None else None
 

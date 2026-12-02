@@ -16,6 +16,7 @@ list. rpgConstructModel (rapi/rpgbuild.py) groups the pool's triangles into the 
 import numpy as np
 
 import noesis
+from openoesis import rpgopts
 
 F32 = np.float32
 
@@ -252,7 +253,8 @@ class rpgContext:
         self.transform = None  # (4, 3) float32 rows: axes, origin
         self.posScaleBias = None  # (scale (3,), bias (3,))
         self.uvScaleBias = [None] * 10  # per uv slot (0 UV1, 1 UV2, 2..9 UVX): (scale (2,), bias (2,))
-        self.options = 0
+        # -rpgswaphand / -rpgsanweight are set on every reset (noesis.dll 180007a70)
+        self.options = rpgopts.forcedOptions()
         self.stripEnder = -1  # -1: 0xFFFF for ushort indices
         self.imm = None  # immediate-mode state (rapi/rpgimm.py)
         # Every committed morph frame; [morphBase, morphCount) is the current set, which every

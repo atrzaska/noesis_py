@@ -183,7 +183,6 @@ def _two_colour_image():
     return red * 8 + blue * 8
 
 
-@pytest.mark.skip(reason="imageGetPalette/imageMedianCut are not implemented in noesis_py")
 def test_get_palette_and_median_cut():
     img = _two_colour_image()
     pal = rapi.imageGetPalette(img, 4, 4, 16, 0, 0)

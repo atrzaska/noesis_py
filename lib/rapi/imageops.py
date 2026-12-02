@@ -8,7 +8,7 @@ import zlib
 import numpy as np
 
 from noesis import pyarg
-from rapi import image
+from rapi import image, palette
 
 F32 = np.float32
 
@@ -108,6 +108,43 @@ def imageApplyPalette(data, width, height, palette, count, nibbles=0):
         _fail("bytearray not big enough.")
     # the original's palette buffer holds 256 entries
     return image.applyPalette(src, pixels, pal, min(count, 256), nibbles)
+
+
+def imageMedianCut(data, stride, width, height, colors, alpha):
+    """Image_GetMedianCut (rapi/palette.py): the image reduced to at most `colors` colours as
+    RGBA32; a stride below 3 gives zeros (the engine returns nothing, the wrapper still
+    returns width * height * 4 bytes)."""
+    stride, width, height, colors, alpha = (pyarg.cint(v) for v in (stride, width, height, colors, alpha))
+    if width < 1 or height < 1 or colors < 1:
+        _fail("Bad params.")
+    src = _buffer(data)
+    pixels = width * height
+    if len(src) < pixels * 4:
+        _fail("Provided bytes not large enough to encompass rgba image.")
+    out = palette.getMedianCut(src, max(stride, 0), pixels, colors, alpha != 0)
+    return bytearray(out) if out is not None else bytearray(pixels * 4)
+
+
+def imageGetPalette(data, width, height, colors, clear, alpha):
+    """A palette of the image: Image_GetMedianCut to `colors`, then Noesis_PalettizeRGBA
+    (entry 0 transparent black with `clear`), `colors` entries as RGBA32."""
+    width, height, colors, clear, alpha = (pyarg.cint(v) for v in (width, height, colors, clear, alpha))
+    if width < 1 or height < 1 or colors < 1:
+        _fail("Bad params.")
+    src = _buffer(data)
+    pixels = width * height
+    if len(src) < pixels * 4:
+        _fail("Provided bytes not large enough to encompass rgba image.")
+    cut = palette.getMedianCut(src, 4, pixels, colors, alpha != 0)
+    if cut is None:
+        _fail("Cut failure!")
+    cut = np.frombuffer(cut, np.uint8).reshape(pixels, 4).copy()
+    if alpha == 0:
+        cut[:, 3] = 255
+    pal, _ = palette.palettizeRGBA(cut.tobytes(), pixels, clear != 0)
+    # the original's palette buffer holds 256 entries
+    out = pal.tobytes()[:colors * 4]
+    return bytearray(out.ljust(colors * 4, b"\0"))
 
 
 def imageEncodeRaw(data, width, height, fmt):
@@ -259,7 +296,8 @@ def imageResampleBicubic(data, sw, sh, dw, dh, sharpness=0.0):
         cols = [lin[yy][:, np.minimum(np.maximum(x0 + c, 0), sw - 1)] for c in range(4)]
         rows.append(_cubic4(*cols, tx, sharpness))
     v = _cubic4(*rows, ty, sharpness)
-    g = np.where(v > F32(0.0030402477), np.power(v, F32(0.41666666)) * F32(1.055) - F32(0.055), v * F32(12.92))
+    with np.errstate(invalid="ignore"):  # the branch not taken (negative v) may be NaN
+        g = np.where(v > F32(0.0030402477), np.power(v, F32(0.41666666)) * F32(1.055) - F32(0.055), v * F32(12.92))
     g[..., 3] = v[..., 3]
     x255 = g * F32(255)
     x255 = np.where(x255 >= F32(0), x255, F32(0))
