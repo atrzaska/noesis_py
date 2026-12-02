@@ -91,8 +91,13 @@ def exportAnims(models, outPath):
 
 def exportTextures(textures, outPath):
     """Write textures with the output extension's writeRGBA handlers or the built-in writers;
-    with several textures the file names get an index."""
+    with several textures the file names get an index. The export pass' image operations
+    (-imgresz, -imgcrop, -imgmcut, ...: openoesis.exportpass.images) apply first, as in Noesis'
+    image conversions."""
+    from openoesis.exportpass import images
     from util import textures as tex
+
+    images.processTextures(textures, noesis.this.invokedOptions, sys.stdout.write)
 
     stem, ext = os.path.splitext(outPath)
     for i, texture in enumerate(textures):
