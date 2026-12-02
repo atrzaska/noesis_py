@@ -2,9 +2,10 @@
 argument checks and messages of the NoesisPython.dll wrappers).
 
 Inflate/deflate use Python's zlib with the engine's window-bits rules and call pattern, LZMA
-Python's lzma; LZ4, LZO1X, LZO2, PRS, LZNT1, LZS01, puff (decompPuff/decompBlast) and FPK are
-pure-Python ports of the engine's decoders, as are LZH melt (rapi/lzh.py) and XMemLZX
-(rapi/lzx.py)."""
+Python's lzma; LZ4, LZO1X, LZO2, PRS, LZNT1, LZS01, puff (decompPuff/decompBlast), FPK and LZJag are
+pure-Python ports of the engine's decoders, as are LZH melt (rapi/lzh.py), XMemLZX
+(rapi/lzx.py), Sega Channel SA (rapi/sega.py) and noesis_misc's RNC (rapi/rnc.py) and canonical
+Huffman (rapi/huffman.py)."""
 import lzma
 import zlib
 
@@ -1017,3 +1018,167 @@ def decompXMemLZX(data, dstSize, windowBits=17, resetInterval=-1, frameSize=-1):
     frameSize = pyarg.cint(frameSize)
     src, dstSize = _source(data, dstSize)
     return _decompressed(xmemLzx(src, dstSize, windowBits, resetInterval, frameSize))
+
+
+# --- LZJag (NoesisPython's own decoder) ---
+
+def lzjag(dst, src, indexBits, lengthBits, breakeven):
+    """The LZJag decoder of NoesisPython (decompLZJag/getLZJagSize, openoesis decomp.rs): an
+    LZSS bit stream read MSB-first. A set flag bit is a literal byte; otherwise an
+    `indexBits` window position (0 ends the stream) and a `lengthBits` count copy
+    `count + breakeven + 1` bytes from a zeroed `1 << indexBits` ring buffer. `indexBits` 0
+    selects 13/4/2. Writes into `dst` (a bytearray or None) as far as it reaches and returns
+    the decompressed size. A read past the end stops decoding (the original would spin)."""
+    if indexBits == 0:
+        indexBits, lengthBits, breakeven = 13, 4, 2
+    windowSize = 1 << (indexBits & 31)
+    mask = windowSize - 1
+    window = bytearray(windowSize)
+    dstLen = len(dst) if dst is not None else 0
+    totalBits = len(src) * 8
+    pos = 0
+    written = 0
+
+    def read(bits):
+        # None when the stream runs out (the position stays put)
+        nonlocal pos
+        if bits <= 0:
+            return 0
+        bits = min(bits, 32)
+        if pos + bits > totalBits:
+            return None
+        end = pos + bits
+        v = int.from_bytes(src[pos >> 3:(end + 7) >> 3], 'big')
+        v = (v >> (-end & 7)) & ((1 << bits) - 1)
+        pos = end
+        return v
+
+    while pos >> 3 < len(src):
+        flag = read(1)
+        if flag is None:
+            break
+        if flag:
+            b = read(8)
+            if b is None:
+                break
+            if written < dstLen:
+                dst[written] = b
+            window[written & mask] = b
+            written += 1
+            continue
+        position = read(indexBits)
+        if position is None or position == 0:
+            break
+        count = read(lengthBits)
+        if count is None:
+            break
+        frm = position - 1
+        for _ in range(count + breakeven + 1):
+            b = window[frm & mask]
+            if written < dstLen:
+                dst[written] = b
+            window[written & mask] = b
+            written += 1
+            frm = (frm & mask) + 1
+    return written
+
+
+def _lzjagSource(data):
+    """decompLZJag/getLZJagSize: any buffer problem is "Bad buffer."."""
+    src = _get(data)
+    if not src:
+        _fail("Bad buffer.")
+    return src
+
+
+def decompLZJag(data, dstSize, indexBits=0, lengthBits=0, breakeven=0):
+    """Returns bytes (not a bytearray) of exactly `dstSize`, like the original."""
+    dstSize = pyarg.cint(dstSize)
+    indexBits, lengthBits, breakeven = pyarg.cint(indexBits), pyarg.cint(lengthBits), pyarg.cint(breakeven)
+    src = _lzjagSource(data)
+    if dstSize < 0:
+        raise SystemError("Negative size passed to PyBytes_FromStringAndSize")
+    out = bytearray(dstSize)
+    lzjag(out, src, indexBits, lengthBits, breakeven)
+    return bytes(out)
+
+
+def getLZJagSize(data, indexBits=0, lengthBits=0, breakeven=0):
+    indexBits, lengthBits, breakeven = pyarg.cint(indexBits), pyarg.cint(lengthBits), pyarg.cint(breakeven)
+    return pyarg.toCInt(lzjag(None, _lzjagSource(data), indexBits, lengthBits, breakeven))
+
+
+# --- noesis_misc extensions: RNC (rapi/rnc.py), canonical Huffman (rapi/huffman.py) ---
+
+def _extension(data, dstSize, f):
+    """The noesis_misc extension wrappers (decompRNC, decompHuffmanCanonical): the result is
+    as long as the extension reports."""
+    dstSize = pyarg.cint(dstSize)
+    src = _get(data)
+    if not src:
+        _fail("Bad params.")
+    out = f(src, max(dstSize, 0))
+    if out is None:
+        _fail("Failed to decompress data.")
+    return bytearray(out)
+
+
+def decompRNC(data, dstSize):
+    from rapi.rnc import rnc
+
+    return _extension(data, dstSize, rnc)
+
+
+def decompHuffmanCanonical(data, dstSize):
+    from rapi import huffman
+
+    return _extension(data, dstSize, huffman.decomp)
+
+
+def compressHuffmanCanonical(data):
+    from rapi import huffman
+
+    src = _get(data)
+    if not src:
+        _fail("Bad params.")
+    out = huffman.compress(src)
+    # the original encodes into a buffer of twice the input plus 1 KiB
+    if len(out) > len(src) * 2 + 0x400:
+        _fail("Failed to compress data.")
+    return bytearray(out)
+
+
+# --- Sega Channel SA (rapi/sega.py) ---
+
+def decompSegaChanSA(data, dstSize, unused=0):
+    """Decomp_SegaChannel_SA fails only when its byte count overflows to negative."""
+    from rapi import sega
+
+    src, dstSize = _source(data, dstSize)
+    out = bytearray(dstSize)
+    if sega.decomp(out, src, dstSize) < 0:
+        _fail("Decompression failure.")
+    return out
+
+
+def getSegaChanSASize(data):
+    from rapi import sega
+
+    src = _sizeSource(data)
+    # the wrapper passes no destination and twice the source size plus 16 KiB as its size
+    return sega.decomp(None, src, (len(src) * 2 + 0x4000) & 0xffffffff)
+
+
+def compressSegaChanSA(data):
+    from rapi import sega
+
+    src = _get(data)
+    if not src:
+        _fail("Bad params.")
+    cap = (len(src) * 2 + 0x4000) & 0xffffffff
+    out, size = sega.compress(src, cap)
+    if pyarg.toCInt(size) < 1:
+        _fail("Failed to compress data.")
+    # the stream never outgrows the buffer in practice; past it the original reads the heap
+    out = out[:size] + bytes(max(0, size - len(out)))
+    return out

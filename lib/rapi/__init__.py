@@ -21,7 +21,9 @@ from rapi.imageops import (imageDecodeRaw, imageDecodeDXT, imageDecodeRawPal, im
     imageNormalMapFromHeightMap)
 from rapi.decomp import (decompInflate, getInflatedSize, compressDeflate, decompLZMA, decompLZ4,
     decompLZO, decompPRS, getPRSSize, decompLZNT1, getLZNT1Size, decompLZS01, decompLZO2,
-    decompPuff, decompBlast, decompFPK, decompLZHMelt, getLZHMeltSize, decompXMemLZX)
+    decompPuff, decompBlast, decompFPK, decompLZHMelt, getLZHMeltSize, decompXMemLZX,
+    decompLZJag, getLZJagSize, decompRNC, decompHuffmanCanonical, compressHuffmanCanonical,
+    decompSegaChanSA, getSegaChanSASize, compressSegaChanSA)
 from rapi.packed import (decodeNormals32, decodeTangents32, decodePSPVert,
     decompressEdgeIndices, unpackPS2VIF)
 from rapi.Context import Context
