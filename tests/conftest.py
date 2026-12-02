@@ -47,3 +47,23 @@ def clean_state():
     state.invokedOptions.clear()
     state.invokedOptions.update(saved[2])
     rapi.this.outputName = saved[3]
+
+
+# the bundled plugins for image types Noesis reads and writes natively (the rest are built in:
+# util/textures.py)
+IMAGE_PLUGINS = ("fmt_dds",)
+
+
+def registerImagePlugins():
+    """Register the bundled image plugins, as start-up does after the user's plugins."""
+    import importlib
+
+    for name in IMAGE_PLUGINS:
+        importlib.import_module(name).registerNoesisTypes()
+
+
+@pytest.fixture
+def image_plugins(clean_state):
+    """clean_state with the bundled image plugins (DDS)."""
+    registerImagePlugins()
+    return clean_state

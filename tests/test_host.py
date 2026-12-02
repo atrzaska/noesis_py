@@ -118,9 +118,9 @@ RGBA = bytes([255, 0, 0, 255, 0, 255, 0, 128, 0, 0, 255, 0, 10, 20, 30, 40])
 
 
 @pytest.mark.parametrize("ext", [".png", ".tga", ".bmp", ".dds"])
-def test_save_and_load_image(files, ext):
+def test_save_and_load_image(image_plugins, tmp_path, ext):
     tex = inc_noesis.NoeTexture("t", 2, 2, bytearray(RGBA), noesis.NOESISTEX_RGBA32)
-    path = str(files / ("img" + ext))
+    path = str(tmp_path / ("img" + ext))
     assert noesis.saveImageRGBA(path, tex)
     back = noesis.loadImageRGBA(path)
     assert (back.width, back.height) == (2, 2)

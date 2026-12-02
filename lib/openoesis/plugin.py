@@ -18,14 +18,15 @@ python/openoesis/plugin.py for the full API.
 - builtinOption(name): a Noesis built-in command-line option a writer reads (openoesis/
   fmtopts.py: -ddsnohdr, -pngpal), None when not given.
 - getTextureBeingWritten(): the NoeTexture whose pixels a writeRGBA handler is writing, or None.
+- ddsAti2NoNormalize(): whether ATI2/BC5 is decoded as plain red/green (setPreviewOption
+  "ddsati2nonorm" or -ddsati2nonorm), for the DDS reader (plugins/fmt_dds.py).
 - Texture palettes (openoesis/imageopts.py): texPaletteRgba(tex, minColors) and
   texPaletteIndices(tex, minColors), as Noesis_GetTexPalRgba / Noesis_GetTexPalIndicesRgba:
   the palette a NoeTexture carries (setPaletteData) with -paltransindex / -paltranscolor
   applied, and its 8-bit indices.
 - glTF writer hot paths (openoesis' crates/openoesis-formats/src/gltf.rs, here in numpy with the
   same float32 results): gltfDecompose(mats), gltfReduceKeys(times, values, comps, slerp).
-Not here (openoesis-only): the native codecs (pngDecode, fbxParse, ...), ddsAti2NoNormalize,
-pngTransIndex.
+Not here (openoesis-only): the native codecs (pngDecode, fbxParse, ...), pngTransIndex.
 """
 import numpy as np
 
@@ -36,7 +37,8 @@ from openoesis.sidecar import MaterialDecoder, MaterialEncoder, applyMaterialSid
 
 __all__ = ["meshArrays", "setKeyArrays", "keyArrays", "defaultMaterial", "Skeleton", "KeyFramedAnim", "FrameMatAnim",
            "MaterialEncoder", "MaterialDecoder", "materialSidecar", "applyMaterialSidecar", "reportUnrepresented",
-           "reportLosses", "leftHandedPreference", "builtinOption", "getTextureBeingWritten", "texPaletteRgba",
+           "reportLosses", "leftHandedPreference", "builtinOption", "getTextureBeingWritten", "ddsAti2NoNormalize",
+           "texPaletteRgba",
            "texPaletteIndices", "gltfDecompose", "gltfReduceKeys"]
 
 
@@ -89,6 +91,20 @@ def getTextureBeingWritten():
     from util import textures
 
     return textures.textureBeingWritten()
+
+
+def ddsAti2NoNormalize():
+    """Whether ATI2/BC5 is decoded as plain red/green (rapi.imageDecodeDXT flag 1), without
+    deriving Z and renormalizing: setPreviewOption("ddsati2nonorm") during this load or export,
+    or the -ddsati2nonorm command-line option (the engine's convertDxtExParams_t
+    ati2NoNormalize)."""
+    import noesis
+    import rapi
+
+    from NoesisPreviewOptions import snapshot, strtol
+
+    return strtol(snapshot(rapi.this.previewOptions).get("ddsati2nonorm")) != 0 or \
+        "-ddsati2nonorm" in noesis.this.invokedOptions
 
 
 def texPaletteRgba(tex, minColors=0):
