@@ -16,7 +16,8 @@ from rapi.imageops import (imageDecodeRaw, imageDecodeDXT, imageDecodeRawPal, im
     imageGetTGAFromRGBA32, imageWritePNGBuffer,
     imageInterpolatedSample, imageKernelProcess, imageGetTexRGBAFloat)
 from rapi.decomp import (decompInflate, getInflatedSize, compressDeflate, decompLZMA, decompLZ4,
-    decompLZO, decompPRS, getPRSSize, decompLZNT1, getLZNT1Size, decompLZS01)
+    decompLZO, decompPRS, getPRSSize, decompLZNT1, getLZNT1Size, decompLZS01, decompLZO2,
+    decompPuff, decompBlast, decompFPK, decompLZHMelt, getLZHMeltSize, decompXMemLZX)
 from rapi.Context import Context
 _rpgctx = sys.modules["rapi.Context"]  # (rapi.Context is the class)
 import rapi.rpgbuild as _rpgbuild
@@ -122,29 +123,8 @@ def decodePSPVert(*args):
 def decodeTangents32(*args):
     logNotImplementedMethod('decodeTangents32', locals())
 
-def decompBlast(*args):
-    logNotImplementedMethod('decompBlast', locals())
-
-def decompFPK(*args):
-    logNotImplementedMethod('decompFPK', locals())
-
-def decompLZHMelt(data, size):
-    logNotImplementedMethod('decompLZHMelt', locals())
-
-def decompLZO2(*args):
-    logNotImplementedMethod('decompLZO2', locals())
-
-def decompPuff(*args):
-    logNotImplementedMethod('decompPuff', locals())
-
 def decompressEdgeIndices(*args):
     logNotImplementedMethod('decompressEdgeIndices', locals())
-
-def decompXMemLZX(*args):
-    logNotImplementedMethod('decompXMemLZX', locals())
-
-def getLZHMeltSize(*args):
-    logNotImplementedMethod('getLZHMeltSize', locals())
 
 def imageDecodePVRTC(data, width, height, bitsPerPixel, decodeFlags = 0):
     # TODO: not a real decode yet: returns a 1/8-size image of the blocks' colour A (see TODO)

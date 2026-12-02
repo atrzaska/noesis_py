@@ -103,7 +103,6 @@ def test_compress_deflate_errors():
         rapi.compressDeflate(b"abc", 3)
 
 
-@pytest.mark.skip(reason="not implemented in noesis_py")
 def test_puff_and_blast_are_empty_by_design():
     raw = zlib.compressobj(9, zlib.DEFLATED, -15)
     raw = raw.compress(b"hello") + raw.flush()
@@ -149,7 +148,6 @@ def test_lzo1x_match():
     assert rapi.decompLZO(stream, 12) == bytearray(b"abcdabcdabcd")
 
 
-@pytest.mark.skip(reason="not implemented in noesis_py")
 def test_lzo2_segments():
     seg = struct.pack(">H", len(LZO_HELLO)) + LZO_HELLO
     out = rapi.decompLZO2(seg + seg, 10)
@@ -211,7 +209,6 @@ def test_lzs01():
     assert rapi.decompLZS01(stream, 12) == bytearray(b"abcabcabc\0\0\0")
 
 
-@pytest.mark.skip(reason="not implemented in noesis_py")
 def test_fpk():
     # MSB-first flags: 3 literals (1), short match (0 0, count bits 01 -> 3), offset byte -3
     stream = bytes([0b11100010]) + b"abc" + bytes([0xFD])
@@ -247,7 +244,6 @@ def lh5_run(byte, count):
     return w.bytes()
 
 
-@pytest.mark.skip(reason="not implemented in noesis_py")
 def test_lzh_melt():
     stream = lh5_run(0x41, 10)
     out = rapi.decompLZHMelt(stream, 10)
@@ -340,7 +336,6 @@ def lzx_words(bits):
     return out
 
 
-@pytest.mark.skip(reason="not implemented in noesis_py")
 def test_xmem_lzx_uncompressed_block():
     w = MSBBits().put(0, 1).put(3, 3).put(0, 16).put(5, 8)  # no e8, uncompressed block of 5
     src = lzx_words(w.bits) + struct.pack("<3I", 1, 1, 1) + b"hello"
@@ -383,3 +378,173 @@ def test_decompress_edge_indices():
     # a reused index: the second index of the first triangle comes from the packed values
     src = struct.pack("<HHHB", 1, 0, 1, 8) + bytes([0, 0b01000000, 0b11000000, 5])
     assert struct.unpack("<3H", rapi.decompressEdgeIndices(src, 3, 0)) == (0, 5, 1)
+
+
+# --- engine decoder cases (openoesis' Rust unit tests: puff.rs, lzo.rs, fpk.rs, lzh.rs,
+# lzx.rs) ----------------------------------------------------------------------------
+
+
+def test_puff_decoder_codes():
+    from rapi.decomp import _Puff
+
+    data = b"puff puff puff, the magic dragon " * 50 + bytes((i * 7 % 251) for i in range(2000))
+    c = zlib.compressobj(9, zlib.DEFLATED, -15)
+    packed = c.compress(data) + c.flush()
+
+    def decode(src, size):
+        p = _Puff(src, size)
+        code, n = p.run()
+        return code, bytes(p.out[:n])
+
+    assert decode(packed, len(data) + 10) == (0, data)
+    # fixed-Huffman and stored blocks
+    assert decode(bytes([0x4b, 0x4c, 0x4a, 0x06, 0x00]), 16) == (0, b"abc")
+    assert decode(bytes([0x01, 0x03, 0x00, 0xfc, 0xff]) + b"xyz", 3) == (0, b"xyz")
+    assert decode(packed, 10)[0] == 1
+    assert decode(packed[:20], len(data))[0] == 2
+    assert decode(bytes([0x07]), 4)[0] == -1
+
+
+def test_puff_always_empty():
+    raw = zlib.compressobj(9, zlib.DEFLATED, -15)
+    raw = raw.compress(b"hello hello hello") + raw.flush()
+    assert rapi.decompPuff(raw, 1) == bytearray()
+    # an empty stored block decodes; truncated input is not an error
+    assert rapi.decompPuff(bytes([0x01, 0x00, 0x00, 0xff, 0xff]), 1) == bytearray()
+    assert rapi.decompPuff(raw[:1], 1) == bytearray()
+    # bad data before any output fails: a copy as the first symbol
+    with pytest.raises(RuntimeError, match="Decompression failure."):
+        rapi.decompBlast(bytes([0x03, 0x02, 0x00]), 1)
+
+
+def lzo2_segment(packed):
+    return struct.pack(">H", len(packed)) + packed
+
+
+def test_lzo2_engine_cases():
+    seg = lzo2_segment(LZO_HELLO)
+    # a short destination just stops; a longer one stays zero past the data
+    assert rapi.decompLZO2(seg + seg, 7) == bytearray(b"hellohe")
+    assert rapi.decompLZO2(seg, 8) == bytearray(b"hello\0\0\0")
+    # corrupt: a literal run followed by a code below 16
+    with pytest.raises(RuntimeError, match="Decompression failure."):
+        rapi.decompLZO2(lzo2_segment(bytes([0x13, 1, 2, 0x05])), 16)
+    # a match reaching before the segment's own output stops the segment
+    stream = lzo2_segment(bytes([0x13]) + b"ab" + bytes([0x11, 0, 0]))
+    stream += lzo2_segment(bytes([0x12]) + b"x" + bytes([0x21, 0x10, 0x00]))
+    assert rapi.decompLZO2(stream, 8) == bytearray(b"abx\0\0\0\0\0")
+
+
+def test_fpk_engine_cases():
+    # flags 1,1,0,0,xx: literals 'a' 'b', then a short match: count 2 + 2, offset -2
+    assert rapi.decompFPK(bytes([0b11001000]) + b"ab" + bytes([0xfe]), 6) == bytearray(b"ababab")
+    # long form: offset -2 (0xfff0 >> 3), count 3 + 2
+    src = bytes([0b11010000]) + b"xy" + bytes([0xff, 0xf3])
+    assert rapi.decompFPK(src, 8) == bytearray(b"xyxyxyx\0")
+
+
+def lh5_stream(symbols):
+    """One block: literals and match lengths 3..=255 have 9-bit codes 4 + symbol, symbols
+    508/509 8-bit codes 0/1; a single position code 0 (distance 1)."""
+    w = MSBBits()
+    w.put(len(symbols), 16)
+    # pt lengths for c_len: symbols 10 (c_len 8) and 11 (c_len 9) get 1 bit
+    w.put(12, 5)
+    for _ in range(3):
+        w.put(0, 3)
+    w.put(3, 2)  # three more zeros
+    for _ in range(6, 10):
+        w.put(0, 3)
+    w.put(1, 3).put(1, 3)
+    # c_len: 510 entries, code 0 = pt symbol 10 (len 8), code 1 = symbol 11 (len 9)
+    w.put(510, 9)
+    for s in range(510):
+        w.put(0 if s >= 508 else 1, 1)
+    # positions: a single symbol 0
+    w.put(0, 4).put(0, 4)
+    for s in symbols:
+        if s >= 508:
+            w.put(s - 508, 8)
+        else:
+            w.put(4 + s, 9)
+    return w.bytes()
+
+
+def test_lzh_melt_literals_and_matches():
+    src = lh5_stream([ord("A"), ord("B"), ord("C"), 257, ord("D")])
+    assert rapi.decompLZHMelt(src, 8) == bytearray(b"ABCCCCCD")
+    # a longer destination keeps decoding the zero bits past the end
+    assert len(rapi.decompLZHMelt(src, 9)) == 9
+    # the bit reader looks ahead, so measuring needs the input padded
+    assert rapi.getLZHMeltSize(src + bytes(3)) == 8
+
+
+class LZXBits:
+    """LZX bit writer: MSB-first bits packed into little-endian 16-bit words."""
+
+    def __init__(self, prefix=b""):
+        self.out = bytearray(prefix)
+        self.acc = self.n = 0
+
+    def put(self, v, bits):
+        for b in range(bits - 1, -1, -1):
+            self.acc = self.acc << 1 | (v >> b & 1)
+            self.n += 1
+            if self.n == 16:
+                self.out += struct.pack("<H", self.acc)
+                self.acc = self.n = 0
+
+    def finish(self):
+        if self.n:
+            self.put(0, 16 - self.n)
+        return bytes(self.out)
+
+
+def lzx_lens(w, lens):
+    """Pretree: symbols 0..15 with 4-bit codes (code = symbol); lens as deltas from zero."""
+    for s in range(20):
+        w.put(4 if s < 16 else 0, 4)
+    for l in lens:
+        w.put((17 - l) % 17, 4)
+
+
+def lzx_verbatim(w, length, symbols):
+    """A verbatim block where main symbols 0..511 have 9-bit codes (code = symbol)."""
+    w.put(1, 3)
+    w.put(length >> 8, 16)
+    w.put(length & 0xff, 8)
+    lzx_lens(w, [9] * 256)
+    lzx_lens(w, [9] * 256 + [0] * 16)
+    lzx_lens(w, [0] * 249)
+    for sym, extra, extraBits in symbols:
+        w.put(sym, 9)
+        w.put(extra, extraBits)
+
+
+def test_xmem_lzx_xbox_verbatim_frame():
+    # chunk header (a nonzero u16), no intel header, then "abc", a match of 6 at offset 3
+    # (slot 4 + one verbatim bit) and 'Z'
+    w = LZXBits(b"\x00\x22")
+    w.put(0, 1)
+    lzx_verbatim(w, 10, [(ord("a"), 0, 0), (ord("b"), 0, 0), (ord("c"), 0, 0),
+                         (256 + 4 * 8 + 4, 1, 1), (ord("Z"), 0, 0)])
+    src = w.finish()
+    assert rapi.decompXMemLZX(src, 10, 17, -1, -1) == bytearray(b"abcabcabcZ")
+    # the same with an 0xFF header
+    assert rapi.decompXMemLZX(bytes([0xff, 0, 0x10, 0x22, 0x00]) + src[2:], 10) == bytearray(b"abcabcabcZ")
+    # a shorter destination keeps what fits
+    assert rapi.decompXMemLZX(src, 4, 17, -1, -1) == bytearray(b"abca")
+    # a bad window size fails
+    with pytest.raises(RuntimeError, match="Decompression failure."):
+        rapi.decompXMemLZX(src, 10, 14)
+
+
+def test_xmem_lzx_frames_and_bad_block():
+    w = MSBBits().put(0, 1).put(3, 3).put(0, 16).put(5, 8)
+    src = lzx_words(w.bits) + struct.pack("<3I", 1, 1, 1) + b"hello"
+    # with a frame size of 2, three frames come out of the one block
+    assert rapi.decompXMemLZX(src, 5, 15, 0, 2) == bytearray(b"hello")
+    # nothing decodable: a bad block type fails
+    with pytest.raises(RuntimeError, match="Decompression failure."):
+        rapi.decompXMemLZX(bytes(4), 4, 15, 0)
+
