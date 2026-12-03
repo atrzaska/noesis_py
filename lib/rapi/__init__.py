@@ -62,7 +62,7 @@ from rapi.imagetiles import (imageUntileBlockLinearGOB, imageTileBlockLinearGOB,
     imageK052109DrawTile, imageJaguarCRYToRGBA, imageJaguarRGBAToCRY, imageJaguarDecodeWidth,
     imageJaguarClosestWidth, imageDrawText8x8, imagePSXDecodeVideoFrame, imagePSXMDEC,
     mw_tw_dmagfxcopy)
-from util import logNotImplementedMethod, notImplemented
+from util import notImplemented
 from rapi.elfloader import (elfLoaderInit, elfLoaderFree, elfLoaderLoadData, elfLoaderLoadPath,
     elfLoaderSymbolCount, elfLoaderSymbolInfo, elfLoaderSectionCount, elfLoaderSectionInfo,
     elfLoaderResetLoadedSectionSize, elfLoaderReadMemory)

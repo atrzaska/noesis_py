@@ -1,9 +1,3 @@
-import os
-
-def logNotImplementedMethod(name, args):
-    if os.getenv('DEBUG') == 'true':
-        print("Not implemented method called: " + name, args)
-
 def notImplemented(name, reason):
     """A stand-in for an official API function left out on purpose (openoesis' stubs from
     spec/unimplemented.json): `name` is the qualified name ("rapi.imageTileAMDR600"); calling

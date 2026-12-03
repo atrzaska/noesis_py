@@ -46,7 +46,6 @@ the preview's text is rendered in Python and numpy, with the fonts bundled in `l
     noesis model.pmx -pmxvmd m.vmd --frame 600   # start paused at animation frame 600
     noesis model.stl -smoothnorm 0.1       # Noesis' -smoothnorm: smooth vertex normals (0.1 unit tolerance)
     noesis model.stl -rotate 90 0 0 -o out.stl   # Noesis' export pass: -scale, -rotate, -posoffset, -flipax, -flipuv, -recenter, ...
-    DEBUG=true noesis model.fbx
     test                                   # run the API tests (pytest)
 
 List of models loaded depends on available plugins. Plugins are searched in the `--plugins`
@@ -249,13 +248,6 @@ screenshots. The window title is the file's name.
 - Noesis' other built-in options (decimation, index/strip ordering, toon shells, vertex bones,
   bone maps, ...; see [docs/options.md](docs/options.md)) and its native formats that have no
   Python plugin
-
-# Configuration
-
-Supported environement variables that can be manipulated
-
-    DEBUG=true # turns on debug logging, default false
-    SCALE=2 # scale of the window by 2, default 1
 
 # Performance
 

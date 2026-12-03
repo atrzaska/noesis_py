@@ -14,9 +14,9 @@ from NoesisPreviewOptions import PreviewFile  # noqa: F401 (the viewer's file ty
 # the image and font modules are imported later, after the log overlay started taking the output
 os.environ.setdefault("PYGAME_HIDE_SUPPORT_PROMPT", "1")
 
-SCALE = int(os.getenv('SCALE', '1'))
-WIDTH = 1280 * SCALE
-HEIGHT = 720 * SCALE
+#: the window's size in logical points (rendercanvas scales it for HiDPI screens)
+WIDTH = 1280
+HEIGHT = 720
 
 #: B cycles the background through these (black is the default, as in Noesis)
 BACKGROUNDS = [(0.0, 0.0, 0.0), (0.2, 0.2, 0.2), (0.5, 0.5, 0.5), (1.0, 1.0, 1.0), (0.25, 0.5, 1.0)]
@@ -120,9 +120,9 @@ class NoesisViewer:
         self.size = (WIDTH, HEIGHT)
         #: the window's pixels per logical pixel (mouse positions are logical)
         self.pixelRatio = 1.0
-        self.help = HelpIcon(SCALE)
+        self.help = HelpIcon()
         # the key feedback (top-left) and the recent log lines (bottom-left)
-        self.overlays = NoesisOverlay.Overlays(SCALE)
+        self.overlays = NoesisOverlay.Overlays()
         self.mouse = None
         self.pendingScreenshot = False
         self.canvas = None
@@ -481,7 +481,7 @@ class NoesisViewer:
             saveImage(time.strftime("noesis-py-%Y%m%d-%H%M%S.png"), *self.renderer.readPixels())
         # the overlays are drawn after the screenshots were read, in physical pixels
         scale = self.pixelRatio
-        self.overlays.scale = self.help.scale = max(1, int(round(SCALE * scale)))
+        self.overlays.scale = self.help.scale = max(1, int(round(scale)))
         layer = NoesisOverlay.Layer()
         self.overlays.draw(layer, self.size)
         mouse = (self.mouse[0] * scale, self.mouse[1] * scale) if self.mouse is not None else None

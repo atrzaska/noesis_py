@@ -23,8 +23,6 @@ noesis a.pmx b.pmd              # multiple models load into one scene
 noesis model.pmx -pmxvmd m.vmd  # plugin options (noesis.addOption) as -name [arg]; no file lists them
 noesis model.pmx -o out.mqo     # convert (no window): writer of the output extension; -notex, -imgoutex .tga, ...
 noesis model.pmx -o motion.vmd -pmxvmd m.vmd   # animations, when the format only has a writeAnim
-DEBUG=true noesis model.pmx     # logs every not-yet-implemented API method that gets called
-SCALE=2 noesis model.pmx        # 2x window size
 noesis --screenshot out.png model.pmx   # render one frame, save it and quit (visual checks)
 noesis --shadows model.pmx              # start with shadows on (the 2 key)
 test tests/viewer                       # just the viewer's pure-logic tests
@@ -72,11 +70,10 @@ test                            # bin/test: pytest tests/ (args go to pytest)
   `lib/plugins/fmt_noetests.py` is the same self-test as a Noesis plugin.
 
 ### Finding unimplemented work
-The README's recommended workflow uses `ag` (the_silver_searcher):
 ```sh
-ag logNotImplementedMethod       # every stubbed API function
-ag "\*args"                      # stubs whose real signature is still unknown
+grep -rn notImplemented lib/noesis lib/rapi   # the API functions openoesis leaves out
 ```
+`docs/options.md` lists the built-in options noesis_py doesn't apply.
 
 ## Architecture
 
@@ -116,9 +113,8 @@ compute in 32-bit float (numpy float32 scalars) in the engine's operation order 
 NoesisPython's RuntimeError messages; `lib/noesis/splines.py` has the glyph splines
 (`char_splines.bin`, the engine's glyph table) and splineToMeshBuffers.
 
-`lib/util/` holds non-API helpers, notably `logNotImplementedMethod(name, args)` which prints only
-when `DEBUG=true` — every stub calls it so you can see what a given plugin actually needs.
-Functions openoesis leaves out on purpose (its `spec/unimplemented.json`) are
+`lib/util/` holds non-API helpers. Functions openoesis leaves out on purpose (its
+`spec/unimplemented.json`) are
 `util.notImplemented("module.name", reason)` stubs raising the same RuntimeError reason.
 `lib/noesis/hardware.py` has the serial ports (termios, `lib/openoesis/serialport.py`) and
 the USB/desktop capture/VR/debugger fallbacks, `lib/noesis/jaguar.py` the Jaguar RISC
@@ -230,7 +226,8 @@ loader/viewer.
   Plugin-side parsing through `NoeBitStream` is still pure Python and is what's slow now.
 
 ## Not implemented
-Many `noesis`/`rapi` functions are still stubs that just call `logNotImplementedMethod`. The
-viewer has Noesis' fixed-function, per-pixel lighting and PBR paths but no material expressions
+Every official `noesis`/`rapi` function exists; the ones openoesis leaves out raise
+`util.notImplemented`'s RuntimeError. The viewer has Noesis' fixed-function, per-pixel lighting
+and PBR paths but no material expressions
 or sprites, and many texture formats are absent.
-Consult `TODO` and a `DEBUG=true` run before assuming an API function does real work.
+Consult `TODO` before assuming a feature exists.
