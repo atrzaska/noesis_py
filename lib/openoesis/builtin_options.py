@@ -20,6 +20,14 @@ EXTRA_HELP = {
     "-notex_internal": "-notex_internal - skip texture exports, except for formats that store their own.",
     "-imgoutex": "-imgoutex <ext> - extension of the exported textures (replaces .dds/.png/.tga).",
 }
+# what a heading of Noesis' help covers, where its name doesn't say (its help lists some
+# formats' options after another format's heading, without their own)
+HEADINGS = {
+    "Various BSP": "Various BSP (Quake-engine maps: Quake 1-3, Half-Life)",
+    "MDL/MD2/MD3": "MDL/MD2/MD3 (Quake 1-3 models; then FF7, FF8, MPO and GMO)",
+    "DMC4/RE5/LP Model": "DMC4/RE5/LP Model (Capcom's MT Framework: Devil May Cry 4, Resident Evil 5, "
+                         "Lost Planet; then ISO, RDM and 3DS)",
+}
 # --help's topics for the options of Noesis' general list (which has no headings; the format
 # options keep the headings of its help), each in Noesis' order
 TOPICS = (
@@ -105,7 +113,12 @@ def helpLines():
     out.append(("Other", [lines.get(o, (o, True)) for o in general if o not in topical]))
     for r in rows:
         if r["module"]:
-            if out[-1][0] != r["module"]:
-                out.append((r["module"], []))
+            if out[-1][0] != heading(r["module"]):
+                out.append((heading(r["module"]), []))
             out[-1][1].append(lines[r["name"]])
     return [(heading, group) for heading, group in out if group]
+
+
+def heading(module):
+    """A heading of Noesis' help as --help and the options table show it (HEADINGS)."""
+    return HEADINGS.get(module, module)

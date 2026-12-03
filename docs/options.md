@@ -110,7 +110,7 @@ preview only, *session* the tool itself, *extract* archive extraction.
 | `-animfilter <name>` | filters anim export by name, may use more than once. | export | - | yes, on export: the models' animations (several allowed) |
 | `-logfile <path>` | log all output to <path>. | session | - | yes, copies the output to the file |
 
-### Various BSP
+### Various BSP (Quake-engine maps: Quake 1-3, Half-Life)
 
 | Option | Noesis | Applies | Engine | noesis_py |
 |---|---|---|---|---|
@@ -133,7 +133,7 @@ preview only, *session* the tool itself, *extract* archive extraction.
 | `-mapquake` | parse map in quake instead of half-life format. | load | `1800b2a80` | no (format not in noesis_py) |
 | `-mapbnames` | name brushes to avoid geometry merging. | load | `1800b2570` | no (format not in noesis_py) |
 
-### MDL/MD2/MD3
+### MDL/MD2/MD3 (Quake 1-3 models; then FF7, FF8, MPO and GMO)
 
 | Option | Noesis | Applies | Engine | noesis_py |
 |---|---|---|---|---|
@@ -186,7 +186,7 @@ preview only, *session* the tool itself, *extract* archive extraction.
 | `-srcmdlforcebmap` | force use of bonemap if present. | load | `1800bd020` | no (format not in noesis_py) |
 | `-srcmdllod #` | load lod #. default 0. | load | `1800bd020` | no (format not in noesis_py) |
 
-### DMC4/RE5/LP Model
+### DMC4/RE5/LP Model (Capcom's MT Framework: Devil May Cry 4, Resident Evil 5, Lost Planet; then ISO, RDM and 3DS)
 
 | Option | Noesis | Applies | Engine | noesis_py |
 |---|---|---|---|---|
