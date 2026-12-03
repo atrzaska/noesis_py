@@ -1,6 +1,8 @@
 #!/usr/bin/env sh
-# Installs dependencies into ./pip (on PYTHONPATH via .envrc) for this machine's python3.
+# Installs dependencies into ./pip (bin/noesis and bin/test put it on PYTHONPATH) for this
+# machine's python3.
 
 set -e
+cd "$(dirname "$0")/.."
 rm -rf pip
 pip3 install -r requirements.txt -t pip

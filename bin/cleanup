@@ -1,4 +1,5 @@
 #!/usr/bin/env sh
 
+cd "$(dirname "$0")/.." || exit 1
 find . -iname '*.pyc' -exec rm -rf {} \;
 find . -iname '.DS_Store' -exec rm -rf {} \;

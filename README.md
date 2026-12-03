@@ -24,10 +24,9 @@ a little from the default front view) like:
 
 - cpython3
 - pip3
-- direnv
 - a GPU with Metal, Vulkan or Direct3D 12 for the preview (wgpu)
 
-`setup` installs the Python packages (requirements.txt) into `pip/`: numpy, wgpu,
+`bin/setup` installs the Python packages (requirements.txt) into `pip/`: numpy, wgpu,
 rendercanvas and glfw (the preview). Image files (PNG, JPEG, BMP, TGA, GIF, DDS) are decoded and
 the preview's text is rendered in Python and numpy, with the fonts bundled in `lib/fonts`.
 
@@ -35,8 +34,10 @@ the preview's text is rendered in Python and numpy, with the fonts bundled in `l
 
     git clone ...
     cd noesis_py
-    direnv allow
-    setup
+    bin/setup
+
+`bin/noesis` and `bin/test` find `pip/` themselves and run from any directory; add `bin/` to
+`PATH` to type just `noesis`, as below.
 
 # Usage
 
@@ -49,7 +50,7 @@ the preview's text is rendered in Python and numpy, with the fonts bundled in `l
     noesis model.pmx -pmxvmd m.vmd --frame 600   # start paused at animation frame 600
     noesis model.stl -smoothnorm 0.1       # Noesis' -smoothnorm: smooth vertex normals (0.1 unit tolerance)
     noesis model.stl -rotate 90 0 0 -o out.stl   # Noesis' export pass: -scale, -rotate, -posoffset, -flipax, -flipuv, -recenter, ...
-    test                                   # run the API tests (pytest)
+    test                                   # run the API tests (pytest; bin/test)
 
 List of models loaded depends on available plugins. Plugins are searched in the `--plugins`
 folders, then `lib/noesis_plugins/` (your own, gitignored), then the bundled `lib/plugins/`;
