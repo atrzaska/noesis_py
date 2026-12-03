@@ -11,9 +11,6 @@ import NoesisShadows
 import NoesisSwitches as switches
 from NoesisPreviewOptions import PreviewFile  # noqa: F401 (the viewer's file type)
 
-# the image and font modules are imported later, after the log overlay started taking the output
-os.environ.setdefault("PYGAME_HIDE_SUPPORT_PROMPT", "1")
-
 #: the window's size in logical points (rendercanvas scales it for HiDPI screens)
 WIDTH = 1280
 HEIGHT = 720

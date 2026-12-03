@@ -15,7 +15,10 @@ camera turned a little from the default front view) like:
 
 ![CesiumMan, a skinned glTF walk cycle](/screenshots/cesium.jpg?raw=true)
 A glTF model (CesiumMan, from Khronos' glTF sample models, by Cesium, CC BY 4.0) mid-walk: the
-glTF plugin's skeleton and animation, skinned on the GPU.
+glTF plugin's skeleton and animation, skinned on the GPU; rendered offscreen (the camera turned
+a little from the default front view) like:
+
+    noesis CesiumMan.glb --frame 12 --shadows --background 0.12,0.13,0.15 --screenshot shot.png
 
 # Dependencies
 
