@@ -214,14 +214,14 @@ class NoesisApplication:
     def printOptions(self):
         from openoesis import builtin_options
 
-        print("Noesis options (Noesis' help by topic; docs/options.md says where each applies):")
+        print("\nNoesis options (Noesis' help by topic; docs/options.md says where each applies):")
         for heading, lines in builtin_options.helpLines():
-            print(" %s:" % heading)
+            print("\n %s:" % heading)
             for line, applied in lines:
                 print("  " + line + ("" if applied else "  [not implemented]"))
         opts = [(o.name, o.flags, o.description) for h in noesis.plugins for o in h.options]
         if opts:
-            print("Plugin options:")
+            print("\nPlugin options:")
             for name, flags, description in opts:
                 arg = " <arg>" if flags & noesis.OPTFLAG_WANTARG else ""
                 print("  %s%s  %s" % (name, arg, description))
