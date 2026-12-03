@@ -20,6 +20,30 @@ EXTRA_HELP = {
     "-notex_internal": "-notex_internal - skip texture exports, except for formats that store their own.",
     "-imgoutex": "-imgoutex <ext> - extension of the exported textures (replaces .dds/.png/.tga).",
 }
+# --help's topics for the options of Noesis' general list (which has no headings; the format
+# options keep the headings of its help), each in Noesis' order
+TOPICS = (
+    ("Geometry", ("-smoothnorm", "-stexc", "-posoffset", "-rotate", "-scale", "-recenter", "-forcetc",
+                  "-vertclr", "-vertalpha", "-vertcull", "-flipuv", "-flipuvidx", "-flipuv1m", "-flipax",
+                  "-combinemeshes", "-decim", "-killdupfaces", "-edgewelder", "-decalmesh", "-toonshell",
+                  "-morphframe")),
+    ("Index and vertex order", ("-idxopt", "-idxopt2", "-idxsort", "-stripper", "-stripper2", "-stripper3",
+                                "-vorder")),
+    ("Mesh splitting", ("-quadtree", "-nochop", "-maxbones", "-maxvertweights", "-maxverts", "-maxtris")),
+    ("Skeleton", ("-transleg", "-renamebone", "-brot", "-brem", "-bmoda", "-bakeanimscale", "-bakeposescale",
+                  "-removeskelscale", "-noskel", "-skinar", "-hiefrombones", "-bonecull", "-bonemap",
+                  "-bonemapex", "-vertbones")),
+    ("Animation", ("-matlerp", "-ignoreroot", "-animcomp", "-loadanim", "-loadanimsingle", "-loadanimscale",
+                   "-animexall", "-animbonenamematch", "-animfilter")),
+    ("What is exported", ("-noanims", "-nogeo", "-notex", "-notex_internal", "-modelindex", "-nofmtexopt")),
+    ("Materials and textures", ("-forceskin", "-texpre", "-texexsel", "-texnorepfn", "-texexidx", "-texexcnt",
+                                "-exportprvtex", "-fulltexpath", "-forcedeppath", "-forcedeppathrel",
+                                "-prvdatapath", "-enablefslwr", "-convertlegacylm", "-imgoutex")),
+    ("Images", ("-imgresz", "-imgcrop", "-imgcropio", "-imgcroplr", "-imgcroprect", "-imgbicubic", "-imgmcut",
+                "-paltransindex", "-paltranscolor")),
+    ("Loading", ("-rpgforcesort", "-rpgsanweight", "-rpgswaphand", "-nopreviewtex", "-arcnooverwrite")),
+    ("Output and session", ("-align", "-nopause", "-showstats", "-listen", "-logfile")),
+)
 # the note of every option of a module without its own
 DEFAULT_NOTES = {"texexport": "on export", "exportpass": "on export"}
 
@@ -63,22 +87,25 @@ def notes():
 
 
 def helpLines():
-    """[(heading, [(help line, applied)])]: every option of Noesis' help, in its order and
-    under its headings ("" for the general list), with whether noesis_py applies it; the
-    applied options its help leaves out last, under "Not in Noesis' help"."""
+    """[(heading, [(help line, applied)])]: every option of Noesis' help with whether noesis_py
+    applies it. Its general list is grouped by TOPICS (with the applied options its help leaves
+    out, EXTRA_HELP), then its format sections under its own headings, all in its order; an
+    option of the general list without a topic goes under "Other"."""
     applied = options()
     try:
         with open(HELP_FILE, encoding="utf-8") as f:
             rows = json.load(f)
     except OSError:
         rows = []
-    out, listed = [], set()
+    lines = {r["name"]: (r["help"], r["name"] in applied) for r in rows}
+    lines.update({o: (h, o in applied) for o, h in EXTRA_HELP.items() if o in applied and o not in lines})
+    out = [(topic, [lines[o] for o in names if o in lines]) for topic, names in TOPICS]
+    topical = {o for _, names in TOPICS for o in names}
+    general = [r["name"] for r in rows if not r["module"]] + [o for o in applied if o not in lines]
+    out.append(("Other", [lines.get(o, (o, True)) for o in general if o not in topical]))
     for r in rows:
-        if not out or out[-1][0] != r["module"]:
-            out.append((r["module"], []))
-        out[-1][1].append((r["help"], r["name"] in applied))
-        listed.add(r["name"])
-    rest = [(EXTRA_HELP.get(o, o), True) for o in applied if o not in listed]
-    if rest:
-        out.append(("Not in Noesis' help", rest))
-    return out
+        if r["module"]:
+            if out[-1][0] != r["module"]:
+                out.append((r["module"], []))
+            out[-1][1].append(lines[r["name"]])
+    return [(heading, group) for heading, group in out if group]

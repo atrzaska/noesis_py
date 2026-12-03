@@ -42,3 +42,19 @@ def test_help_lists_every_noesis_option(capsys):
     assert out.count("[not implemented]") == sum(r["name"] not in applied for r in rows)
     for o in ("-notex_internal", "-imgoutex"):
         assert "  " + o + " " in out
+
+
+def test_help_topics_cover_noesis_general_options():
+    """Every option of Noesis' general list (and the applied ones its help leaves out) has a
+    topic in --help, once, and every topic's option exists."""
+    import json
+    from openoesis import builtin_options
+
+    rows = json.load(open(builtin_options.HELP_FILE, encoding="utf-8"))
+    topical = [o for _, names in builtin_options.TOPICS for o in names]
+    assert len(topical) == len(set(topical))
+    known = {r["name"] for r in rows} | set(builtin_options.EXTRA_HELP)
+    assert set(topical) <= known, set(topical) - known
+    general = {r["name"] for r in rows if not r["module"]} | set(builtin_options.EXTRA_HELP)
+    assert general <= set(topical), general - set(topical)
+    assert "Other" not in [h for h, _ in builtin_options.helpLines()]
