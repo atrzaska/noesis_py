@@ -1,0 +1,1653 @@
+[
+ {
+  "name": "-quadtree",
+  "help": "-quadtree # - quadtree encapsulation, with # recursion levels.",
+  "module": "",
+  "applies": "export",
+  "engine": [
+   "180112710",
+   "180123aa0"
+  ]
+ },
+ {
+  "name": "-nochop",
+  "help": "-nochop - do not chop meshes up into more meshes for quadtrees.",
+  "module": "",
+  "applies": "export",
+  "engine": [
+   "1800fa8c0"
+  ]
+ },
+ {
+  "name": "-smoothnorm",
+  "help": "-smoothnorm # - smooth vertex normals with # unit tolerance.",
+  "module": "",
+  "applies": "export",
+  "engine": [
+   "1800db950",
+   "1800f9a00",
+   "180123aa0"
+  ]
+ },
+ {
+  "name": "-stexc",
+  "help": "-stexc - force half-shell spherical texture coordinates.",
+  "module": "",
+  "applies": "export",
+  "engine": [
+   "180123aa0"
+  ]
+ },
+ {
+  "name": "-forceskin",
+  "help": "-forceskin n - force skin name for all objects to 'n'.",
+  "module": "",
+  "applies": "export",
+  "engine": [
+   "1800db950",
+   "1800ddda0"
+  ]
+ },
+ {
+  "name": "-posoffset",
+  "help": "-posoffset # # # - translate all vertices by given offset.",
+  "module": "",
+  "applies": "export",
+  "engine": [
+   "1800662f0",
+   "180108a80",
+   "18010b030",
+   "180123aa0"
+  ]
+ },
+ {
+  "name": "-rotate",
+  "help": "-rotate # # # - transform all vertices by the given angles.",
+  "module": "",
+  "applies": "export",
+  "engine": [
+   "1800662f0",
+   "180108a80",
+   "18010aed0",
+   "180123aa0"
+  ]
+ },
+ {
+  "name": "-scale",
+  "help": "-scale # - scale all vertices on the model, where # is the scale factor.",
+  "module": "",
+  "applies": "export",
+  "engine": [
+   "1800662f0",
+   "1800c7f10",
+   "1800d21b0",
+   "1800d4710",
+   "1800d72d0",
+   "1800da850",
+   "1800db140",
+   "180108a80",
+   "180109160",
+   "180123aa0"
+  ]
+ },
+ {
+  "name": "-transleg",
+  "help": "-transleg - legacy joint transforms, incompatible with some exporters.",
+  "module": "",
+  "applies": "export",
+  "engine": [
+   "180066950",
+   "180108a80",
+   "180123aa0"
+  ]
+ },
+ {
+  "name": "-recenter",
+  "help": "-recenter - re-centers entire model.",
+  "module": "",
+  "applies": "export",
+  "engine": [
+   "180123aa0"
+  ]
+ },
+ {
+  "name": "-noanims",
+  "help": "-noanims - skip all animation writes/exports.",
+  "module": "",
+  "applies": "export",
+  "engine": [
+   "180123aa0"
+  ]
+ },
+ {
+  "name": "-nogeo",
+  "help": "-nogeo - skip all geometry writes/exports.",
+  "module": "",
+  "applies": "export",
+  "engine": [
+   "180123aa0"
+  ]
+ },
+ {
+  "name": "-notex",
+  "help": "-notex - skip all image/texture writes/exports.",
+  "module": "",
+  "applies": "export",
+  "engine": [
+   "180024a10",
+   "18010f1d0",
+   "180122190"
+  ]
+ },
+ {
+  "name": "-renamebone",
+  "help": "-renamebone <from> <to> - renames a bone.",
+  "module": "",
+  "applies": "export",
+  "engine": [
+   "180115870"
+  ]
+ },
+ {
+  "name": "-brot",
+  "help": "-brot <name> # # # - rotate bone <name> by # # # (xyz euler angles).",
+  "module": "",
+  "applies": "export",
+  "engine": [
+   "18003d2d0",
+   "1800662f0",
+   "1801156a0",
+   "180115bc0",
+   "18011c910"
+  ]
+ },
+ {
+  "name": "-brem",
+  "help": "-brem <name> - removes bone <name> from skeleton.",
+  "module": "",
+  "applies": "export",
+  "engine": [
+   "18003d2d0",
+   "1800662f0",
+   "1801156a0",
+   "180115bc0",
+   "18011c910"
+  ]
+ },
+ {
+  "name": "-bmoda",
+  "help": "-bmoda - enables brot and other bone transforms on anim data.",
+  "module": "",
+  "applies": "export",
+  "engine": [
+   "1800662f0"
+  ]
+ },
+ {
+  "name": "-bakeanimscale",
+  "help": "-bakeanimscale - bakes skeletal anim scale (frame 0) into vertex data.",
+  "module": "",
+  "applies": "export",
+  "engine": [
+   "180123aa0"
+  ]
+ },
+ {
+  "name": "-bakeposescale",
+  "help": "-bakeposescale - bakes base pose scale into vertex data.",
+  "module": "",
+  "applies": "export",
+  "engine": [
+   "18011ebf0",
+   "180123aa0"
+  ]
+ },
+ {
+  "name": "-removeskelscale",
+  "help": "-removeskelscale - removes scale from all skeletal transforms.",
+  "module": "",
+  "applies": "export",
+  "engine": [
+   "180123aa0"
+  ]
+ },
+ {
+  "name": "-matlerp",
+  "help": "-matlerp # - # specifies matlerp type, 0=matlerp 1=quatslerp.",
+  "module": "",
+  "applies": "export",
+  "engine": [
+   "1800aad60",
+   "180101260"
+  ]
+ },
+ {
+  "name": "-forcetc",
+  "help": "-forcetc - force texture coordinate data chunk to be written.",
+  "module": "",
+  "applies": "export",
+  "engine": [
+   "180123aa0"
+  ]
+ },
+ {
+  "name": "-ignoreroot",
+  "help": "-ignoreroot - ignore root movement. (animations only)",
+  "module": "",
+  "applies": "export",
+  "engine": [
+   "1800b5230"
+  ]
+ },
+ {
+  "name": "-vertclr",
+  "help": "-vertclr - forces vertex color chunks into all meshes.",
+  "module": "",
+  "applies": "export",
+  "engine": [
+   "180123aa0"
+  ]
+ },
+ {
+  "name": "-vertalpha",
+  "help": "-vertalpha - fade alpha colors on verts based on z coordinate.",
+  "module": "",
+  "applies": "export",
+  "engine": [
+   "180123aa0"
+  ]
+ },
+ {
+  "name": "-vertcull",
+  "help": "-vertcull # # # - vert cull with pos, uv, and color thresholds.",
+  "module": "",
+  "applies": "export",
+  "engine": [
+   "1800ddc30"
+  ]
+ },
+ {
+  "name": "-flipuv",
+  "help": "-flipuv - flips uv y coordinate.",
+  "module": "",
+  "applies": "export",
+  "engine": [
+   "18003d2d0",
+   "180123aa0"
+  ]
+ },
+ {
+  "name": "-flipuvidx",
+  "help": "-flipuvidx # - flips uv y coordinate on channel #.",
+  "module": "",
+  "applies": "export",
+  "engine": [
+   "18003d2d0",
+   "180123aa0"
+  ]
+ },
+ {
+  "name": "-flipuv1m",
+  "help": "-flipuv1m - change uv flip method.",
+  "module": "",
+  "applies": "export",
+  "engine": [
+   "180123aa0"
+  ]
+ },
+ {
+  "name": "-flipax",
+  "help": "-flipax # - flip pos/nrm on axis # where # is 1-3 (x-z).",
+  "module": "",
+  "applies": "export",
+  "engine": [
+   "180123aa0"
+  ]
+ },
+ {
+  "name": "-combinemeshes",
+  "help": "-combinemeshes - combines meshes when possible.",
+  "module": "",
+  "applies": "export",
+  "engine": [
+   "180123aa0"
+  ]
+ },
+ {
+  "name": "-decim",
+  "help": "-decim # - new decimation, # should be 0-1. (0=no detail, 1=full)",
+  "module": "",
+  "applies": "export",
+  "engine": [
+   "180118060",
+   "180123aa0"
+  ]
+ },
+ {
+  "name": "-nopause",
+  "help": "-nopause - no pause when done. (for batch processing)",
+  "module": "",
+  "applies": "session",
+  "engine": []
+ },
+ {
+  "name": "-noskel",
+  "help": "-noskel - does not export vertex weight or bone information.",
+  "module": "",
+  "applies": "export",
+  "engine": [
+   "1800ab3f0",
+   "1800ac0c0",
+   "1800ddda0",
+   "1800ec770",
+   "1800efca0"
+  ]
+ },
+ {
+  "name": "-animcomp",
+  "help": "-animcomp # - anim pos/quat compression. 1=shorts, 2=bytes, 3=dynamic.",
+  "module": "",
+  "applies": "export",
+  "engine": [
+   "18010c730"
+  ]
+ },
+ {
+  "name": "-skinar",
+  "help": "-skinar - outputs precomputed vertex skin arrays for each mesh.",
+  "module": "",
+  "applies": "write",
+  "engine": [
+   "1800ddda0"
+  ]
+ },
+ {
+  "name": "-killdupfaces",
+  "help": "-killdupfaces - removes duplicate faces.",
+  "module": "",
+  "applies": "export",
+  "engine": [
+   "180123aa0"
+  ]
+ },
+ {
+  "name": "-idxopt",
+  "help": "-idxopt - index order optimization.",
+  "module": "",
+  "applies": "export",
+  "engine": [
+   "180123aa0"
+  ]
+ },
+ {
+  "name": "-idxopt2",
+  "help": "-idxopt2 - alternate index order optimization.",
+  "module": "",
+  "applies": "export",
+  "engine": [
+   "180123aa0"
+  ]
+ },
+ {
+  "name": "-idxsort",
+  "help": "-idxsort - sort interleaved index arrays based on texture/lm index.",
+  "module": "",
+  "applies": "export",
+  "engine": [
+   "1800fdad0"
+  ]
+ },
+ {
+  "name": "-stripper",
+  "help": "-stripper - strip order index sorting.",
+  "module": "",
+  "applies": "export",
+  "engine": [
+   "1800ddda0",
+   "1800fdad0",
+   "180123aa0"
+  ]
+ },
+ {
+  "name": "-stripper2",
+  "help": "-stripper2 - alternate strip order index sorting.",
+  "module": "",
+  "applies": "export",
+  "engine": [
+   "1800ddda0",
+   "1800fdad0",
+   "180123aa0"
+  ]
+ },
+ {
+  "name": "-stripper3",
+  "help": "-stripper3 - write actual strips instead of lists.",
+  "module": "",
+  "applies": "export",
+  "engine": [
+   "1800ddda0",
+   "1800fdad0",
+   "180123aa0"
+  ]
+ },
+ {
+  "name": "-vorder",
+  "help": "-vorder - re-sort vertices in order of index references.",
+  "module": "",
+  "applies": "export",
+  "engine": [
+   "180123aa0"
+  ]
+ },
+ {
+  "name": "-edgewelder",
+  "help": "-edgewelder # - welds triangle edges, where # is a unit tolerance.",
+  "module": "",
+  "applies": "export",
+  "engine": [
+   "1801092c0",
+   "180123aa0"
+  ]
+ },
+ {
+  "name": "-hiefrombones",
+  "help": "-hiefrombones - attempt to establish mesh hierarchy from skel + weights.",
+  "module": "",
+  "applies": "export",
+  "engine": [
+   "180123aa0"
+  ]
+ },
+ {
+  "name": "-maxbones",
+  "help": "-maxbones # - a single mesh cannot reference more than this many bones.",
+  "module": "",
+  "applies": "export",
+  "engine": [
+   "18010bea0",
+   "180111740"
+  ]
+ },
+ {
+  "name": "-maxvertweights",
+  "help": "-maxvertweights # - a single vert cannot have more than # weights.",
+  "module": "",
+  "applies": "export",
+  "engine": [
+   "18010b830",
+   "18010bc00",
+   "18010e680"
+  ]
+ },
+ {
+  "name": "-maxverts",
+  "help": "-maxverts # - split meshes with more than # verts.",
+  "module": "",
+  "applies": "export",
+  "engine": [
+   "180111530",
+   "180123aa0"
+  ]
+ },
+ {
+  "name": "-maxtris",
+  "help": "-maxtris # - split meshes with more than # tris.",
+  "module": "",
+  "applies": "export",
+  "engine": [
+   "180111530",
+   "180123aa0"
+  ]
+ },
+ {
+  "name": "-decalmesh",
+  "help": "-decalmesh - generates rendermodel collision/decal meshes.",
+  "module": "",
+  "applies": "export",
+  "engine": [
+   "180123aa0"
+  ]
+ },
+ {
+  "name": "-loadanim",
+  "help": "-loadanim <file> - loads animation from a file, to export with main data.",
+  "module": "",
+  "applies": "export",
+  "engine": []
+ },
+ {
+  "name": "-loadanimsingle",
+  "help": "-loadanimsingle <file> - loadanim, but keep metadata/sequences. (no concat)",
+  "module": "",
+  "applies": "export",
+  "engine": []
+ },
+ {
+  "name": "-loadanimscale",
+  "help": "-loadanimscale <file> - Same as -loadanim but re-applies scales.",
+  "module": "",
+  "applies": "export",
+  "engine": []
+ },
+ {
+  "name": "-texpre",
+  "help": "-texpre <string> - prepends to used texture names when exporting lzs/ghoul2.",
+  "module": "",
+  "applies": "write",
+  "engine": [
+   "180050250",
+   "180052330",
+   "18010f1d0"
+  ]
+ },
+ {
+  "name": "-bonecull",
+  "help": "-bonecull - cull unreferenced bones.",
+  "module": "",
+  "applies": "export",
+  "engine": [
+   "180123aa0"
+  ]
+ },
+ {
+  "name": "-bonemap",
+  "help": "-bonemap <file> - specifies a .bma file to lay out a complete skeleton.",
+  "module": "",
+  "applies": "export",
+  "engine": [
+   "18010e280"
+  ]
+ },
+ {
+  "name": "-bonemapex",
+  "help": "-bonemapex - exports a .bma for model being exported if a skeleton exists.",
+  "module": "",
+  "applies": "export",
+  "engine": [
+   "180123aa0"
+  ]
+ },
+ {
+  "name": "-modelindex",
+  "help": "-modelindex # - extracts sub-model #, if more than one model in file.",
+  "module": "",
+  "applies": "export",
+  "engine": [
+   "180123aa0"
+  ]
+ },
+ {
+  "name": "-texexsel",
+  "help": "-texexsel - export only textures in the selected model.",
+  "module": "",
+  "applies": "export",
+  "engine": [
+   "180123aa0"
+  ]
+ },
+ {
+  "name": "-animexall",
+  "help": "-animexall - export all animations, even outside of the selected model.",
+  "module": "",
+  "applies": "export",
+  "engine": [
+   "180123aa0"
+  ]
+ },
+ {
+  "name": "-toonshell",
+  "help": "-toonshell # - creates toon shell meshes extruded to # units.",
+  "module": "",
+  "applies": "export",
+  "engine": [
+   "180123aa0"
+  ]
+ },
+ {
+  "name": "-showstats",
+  "help": "-showstats - prints detailed final chunk memory info.",
+  "module": "",
+  "applies": "session",
+  "engine": [
+   "1800ddac0",
+   "1800ddda0"
+  ]
+ },
+ {
+  "name": "-listen",
+  "help": "-listen # - server processing mode, listen on port #.",
+  "module": "",
+  "applies": "session",
+  "engine": []
+ },
+ {
+  "name": "-align",
+  "help": "-align # - ensure #-byte alignment for each chunk.",
+  "module": "",
+  "applies": "write",
+  "engine": [
+   "1800ddc30"
+  ]
+ },
+ {
+  "name": "-vertbones",
+  "help": "-vertbones - generates per-vertex bones, derives anims from vert anims.",
+  "module": "",
+  "applies": "export",
+  "engine": [
+   "180123aa0"
+  ]
+ },
+ {
+  "name": "-morphframe",
+  "help": "-morphframe # - replace static geo with morph frame #.",
+  "module": "",
+  "applies": "export",
+  "engine": [
+   "180123aa0"
+  ]
+ },
+ {
+  "name": "-animbonenamematch",
+  "help": "-animbonenamematch - force name-based matching even if bone counts match.",
+  "module": "",
+  "applies": "export",
+  "engine": [
+   "180114330"
+  ]
+ },
+ {
+  "name": "-imgresz",
+  "help": "-imgresz # # - resizes all images to #x#.",
+  "module": "",
+  "applies": "export",
+  "engine": [
+   "18003d2d0",
+   "18010fdb0",
+   "180123aa0"
+  ]
+ },
+ {
+  "name": "-imgcrop",
+  "help": "-imgcrop # # - crops all images to #x#. (from upper left)",
+  "module": "",
+  "applies": "export",
+  "engine": [
+   "18003d2d0",
+   "18010fdb0",
+   "180123aa0"
+  ]
+ },
+ {
+  "name": "-imgcropio",
+  "help": "-imgcropio # # - as above, cropping from image origin.",
+  "module": "",
+  "applies": "export",
+  "engine": [
+   "18003d2d0",
+   "18010fdb0",
+   "180123aa0"
+  ]
+ },
+ {
+  "name": "-imgcroplr",
+  "help": "-imgcroplr # # - as above, cropping from lower right.",
+  "module": "",
+  "applies": "export",
+  "engine": [
+   "18003d2d0",
+   "18010fdb0",
+   "180123aa0"
+  ]
+ },
+ {
+  "name": "-imgcroprect",
+  "help": "-imgcroprect # # # # - as above, cropping to rect. (x0, y0, x1, y1)",
+  "module": "",
+  "applies": "export",
+  "engine": [
+   "18003d2d0",
+   "18010fdb0",
+   "180123aa0"
+  ]
+ },
+ {
+  "name": "-imgbicubic",
+  "help": "-imgbicubic - forces bicubic resampling instead of bilinear.",
+  "module": "",
+  "applies": "export",
+  "engine": [
+   "180023b40"
+  ]
+ },
+ {
+  "name": "-imgmcut",
+  "help": "-imgmcut # - applies median cut to # colors to all images.",
+  "module": "",
+  "applies": "export",
+  "engine": [
+   "18003d2d0",
+   "18010fdb0",
+   "180123aa0"
+  ]
+ },
+ {
+  "name": "-texnorepfn",
+  "help": "-texnorepfn - does not replace first tex filename with output.",
+  "module": "",
+  "applies": "export",
+  "engine": [
+   "18002afd0",
+   "1800bb960"
+  ]
+ },
+ {
+  "name": "-texexidx",
+  "help": "-texexidx # - starts texture export from index #.",
+  "module": "",
+  "applies": "export",
+  "engine": [
+   "18010f1d0"
+  ]
+ },
+ {
+  "name": "-texexcnt",
+  "help": "-texexcnt # - only export # textures, if more exist.",
+  "module": "",
+  "applies": "export",
+  "engine": [
+   "18010f1d0"
+  ]
+ },
+ {
+  "name": "-nofmtexopt",
+  "help": "-nofmtexopt - disables format-specific export options, handle with care.",
+  "module": "",
+  "applies": "export",
+  "engine": [
+   "180050460"
+  ]
+ },
+ {
+  "name": "-arcnooverwrite",
+  "help": "-arcnooverwrite - enables overwrite checking for archive extraction.",
+  "module": "",
+  "applies": "extract",
+  "engine": [
+   "18007a9b0"
+  ]
+ },
+ {
+  "name": "-rpgforcesort",
+  "help": "-rpgforcesort - force RPG bucket sort.",
+  "module": "",
+  "applies": "load",
+  "engine": [
+   "18000ddf0"
+  ]
+ },
+ {
+  "name": "-rpgsanweight",
+  "help": "-rpgsanweight - force RPGOPT_SANITIZEWEIGHTS.",
+  "module": "",
+  "applies": "load",
+  "engine": [
+   "180007a70"
+  ]
+ },
+ {
+  "name": "-rpgswaphand",
+  "help": "-rpgswaphand - force RPGOPT_SWAPHANDEDNESS.",
+  "module": "",
+  "applies": "load",
+  "engine": [
+   "180007a70"
+  ]
+ },
+ {
+  "name": "-exportprvtex",
+  "help": "-exportprvtex - export textures that were only loaded for preview.",
+  "module": "",
+  "applies": "export",
+  "engine": [
+   "18010f1d0"
+  ]
+ },
+ {
+  "name": "-fulltexpath",
+  "help": "-fulltexpath - force full texture path when exporting textures.",
+  "module": "",
+  "applies": "export",
+  "engine": [
+   "18010f1d0"
+  ]
+ },
+ {
+  "name": "-forcedeppath",
+  "help": "-forcedeppath <path> - write dependencies (textures, anims) on path.",
+  "module": "",
+  "applies": "export",
+  "engine": [
+   "180107040",
+   "180108310",
+   "18010f1d0"
+  ]
+ },
+ {
+  "name": "-forcedeppathrel",
+  "help": "-forcedeppathrel <path> - as above, but path relative to output.",
+  "module": "",
+  "applies": "export",
+  "engine": [
+   "180107040",
+   "180108310",
+   "18010f1d0"
+  ]
+ },
+ {
+  "name": "-prvdatapath",
+  "help": "-prvdatapath - force preview data/load path on standard export.",
+  "module": "",
+  "applies": "export",
+  "engine": [
+   "180123aa0"
+  ]
+ },
+ {
+  "name": "-enablefslwr",
+  "help": "-enablefslwr - enable legacy fs path lowering. inconsistent between formats.",
+  "module": "",
+  "applies": "export",
+  "engine": [
+   "180037d60",
+   "180060000"
+  ]
+ },
+ {
+  "name": "-convertlegacylm",
+  "help": "-convertlegacylm - convert legacy lightmaps to multi-pass materials.",
+  "module": "",
+  "applies": "export",
+  "engine": [
+   "180123aa0"
+  ]
+ },
+ {
+  "name": "-paltransindex",
+  "help": "-paltransindex # - specify palette transparency by index.",
+  "module": "",
+  "applies": "load",
+  "engine": [
+   "18005d3f0"
+  ]
+ },
+ {
+  "name": "-paltranscolor",
+  "help": "-paltranscolor # # # - specify palette transparency by rgb.",
+  "module": "",
+  "applies": "load",
+  "engine": [
+   "18005d3f0"
+  ]
+ },
+ {
+  "name": "-nopreviewtex",
+  "help": "-nopreviewtex - disabled preview texture loading.",
+  "module": "",
+  "applies": "preview",
+  "engine": [
+   "1801217a0"
+  ]
+ },
+ {
+  "name": "-animfilter",
+  "help": "-animfilter <name> - filters anim export by name, may use more than once.",
+  "module": "",
+  "applies": "export",
+  "engine": []
+ },
+ {
+  "name": "-logfile",
+  "help": "-logfile <path> - log all output to <path>.",
+  "module": "",
+  "applies": "session",
+  "engine": []
+ },
+ {
+  "name": "-bspclip",
+  "help": "-bspclip - optimizes bsp input models for clipping.",
+  "module": "Various BSP",
+  "applies": "load",
+  "engine": [
+   "1800d07b0",
+   "1800d1580",
+   "1800d4710",
+   "1800d82f0",
+   "1800d8c90",
+   "1800dbed0"
+  ]
+ },
+ {
+  "name": "-bspleafmerge",
+  "help": "-bspleafmerge - uses reference leafs to merge leaf surfaces.",
+  "module": "Various BSP",
+  "applies": "load",
+  "engine": [
+   "1800dbed0"
+  ]
+ },
+ {
+  "name": "-bsprebsp",
+  "help": "-bsprebsp # - re-bsp q1/hl bsp's in rcube format with # spatial divisions.",
+  "module": "Various BSP",
+  "applies": "load",
+  "engine": [
+   "1800d3f30",
+   "1800d4710"
+  ]
+ },
+ {
+  "name": "-bsplvec",
+  "help": "-bsplvec <filename> - pulls lightmaps from another bsp for light normals.",
+  "module": "Various BSP",
+  "applies": "load",
+  "engine": [
+   "1800dbed0"
+  ]
+ },
+ {
+  "name": "-bspdeluxe",
+  "help": "-bspdeluxe - specifies input bsp has light vectors in top half of lightmaps.",
+  "module": "Various BSP",
+  "applies": "load",
+  "engine": [
+   "1800d6790"
+  ]
+ },
+ {
+  "name": "-bspdelswap",
+  "help": "-bspdelswap - swaps top and bottom lightmap sets for deluxels.",
+  "module": "Various BSP",
+  "applies": "load",
+  "engine": [
+   "1800d6790"
+  ]
+ },
+ {
+  "name": "-bsplmsize",
+  "help": "-bsplmsize # - force expected bsp import lightmap size to #x#.",
+  "module": "Various BSP",
+  "applies": "load",
+  "engine": [
+   "1800d0e80",
+   "1800dac50",
+   "1800dbed0"
+  ]
+ },
+ {
+  "name": "-bsplmresize",
+  "help": "-bsplmresize # - combined lightmap pages to #x#.",
+  "module": "Various BSP",
+  "applies": "load",
+  "engine": [
+   "1800d0e80",
+   "1800db5a0"
+  ]
+ },
+ {
+  "name": "-bspwad",
+  "help": "-bspwad <filename> - specifies wad2/wad3 file for q1/hl bsp textures.",
+  "module": "Various BSP",
+  "applies": "load",
+  "engine": [
+   "1800b2a80",
+   "1800d3540"
+  ]
+ },
+ {
+  "name": "-bsptexout",
+  "help": "-bsptexout - outputs png files for q1/hl bsp textures.",
+  "module": "Various BSP",
+  "applies": "load",
+  "engine": [
+   "1800d55d0"
+  ]
+ },
+ {
+  "name": "-bsplg",
+  "help": "-bsplg # # # - override procedural lightgrid dimensions for q1/hl bsp.",
+  "module": "Various BSP",
+  "applies": "load",
+  "engine": [
+   "1800d21b0"
+  ]
+ },
+ {
+  "name": "-bsplmul",
+  "help": "-bsplmul # - lightmap multiply by #.",
+  "module": "Various BSP",
+  "applies": "load",
+  "engine": [
+   "1800cf330",
+   "1800d6590",
+   "1800d6790",
+   "1800d72d0"
+  ]
+ },
+ {
+  "name": "-bspgengrid",
+  "help": "-bspgengrid - generate lightgrid from lightmap for q1/hl bsp.",
+  "module": "Various BSP",
+  "applies": "load",
+  "engine": [
+   "1800d4710"
+  ]
+ },
+ {
+  "name": "-bspnotree",
+  "help": "-bspnotree - ignore tree in q3bsp.",
+  "module": "Various BSP",
+  "applies": "load",
+  "engine": [
+   "1800d6090",
+   "1800d63f0",
+   "1800da280",
+   "1800da2f0"
+  ]
+ },
+ {
+  "name": "-lgfix",
+  "help": "-lgfix - re-samples out-of-leaf lightgrid samples on q3bsp import.",
+  "module": "Various BSP",
+  "applies": "load",
+  "engine": [
+   "1800db140"
+  ]
+ },
+ {
+  "name": "-extlm",
+  "help": "-extlm - if lightmap is presented, make it external.",
+  "module": "Various BSP",
+  "applies": "load",
+  "engine": [
+   "1800d55d0",
+   "1800ddda0"
+  ]
+ },
+ {
+  "name": "-mapquake",
+  "help": "-mapquake - parse map in quake instead of half-life format.",
+  "module": "Various BSP",
+  "applies": "load",
+  "engine": [
+   "1800b2a80"
+  ]
+ },
+ {
+  "name": "-mapbnames",
+  "help": "-mapbnames - name brushes to avoid geometry merging.",
+  "module": "Various BSP",
+  "applies": "load",
+  "engine": [
+   "1800b2570"
+  ]
+ },
+ {
+  "name": "-mdlskinscl",
+  "help": "-mdlskinscl - auto-resizes mdl skins with more than 200 vertical pixels.",
+  "module": "MDL/MD2/MD3",
+  "applies": "write",
+  "engine": []
+ },
+ {
+  "name": "-mdlskinsize",
+  "help": "-mdlskinsize # # - auto-resizes mdl/md2 skins to #(width) * #(height).",
+  "module": "MDL/MD2/MD3",
+  "applies": "write",
+  "engine": []
+ },
+ {
+  "name": "-mdlavoidfb",
+  "help": "-mdlavoidfb - avoid fullbright pixels in mdl skins.",
+  "module": "MDL/MD2/MD3",
+  "applies": "write",
+  "engine": []
+ },
+ {
+  "name": "-mdlexportfg",
+  "help": "-mdlexportfg - export framegroups if available.",
+  "module": "MDL/MD2/MD3",
+  "applies": "write",
+  "engine": [
+   "1800baa30"
+  ]
+ },
+ {
+  "name": "-mdladdskin",
+  "help": "-mdladdskin - add skin to export to mdl.",
+  "module": "MDL/MD2/MD3",
+  "applies": "write",
+  "engine": [
+   "18003d2d0",
+   "1800baa30"
+  ]
+ },
+ {
+  "name": "-mdlnobase",
+  "help": "-mdlnobase - don't include base pose in mdl frames.",
+  "module": "MDL/MD2/MD3",
+  "applies": "write",
+  "engine": [
+   "1800baa30"
+  ]
+ },
+ {
+  "name": "-mdlflags",
+  "help": "-mdlflags # - sets mdl header flags to #.",
+  "module": "MDL/MD2/MD3",
+  "applies": "write",
+  "engine": [
+   "1800baa30"
+  ]
+ },
+ {
+  "name": "-md2strips",
+  "help": "-md2strips - invoke the stripper for md2 glcmd output.",
+  "module": "MDL/MD2/MD3",
+  "applies": "write",
+  "engine": [
+   "18005a140"
+  ]
+ },
+ {
+  "name": "-md2painskin",
+  "help": "-md2painskin - add an additional pain skin for md2 output.",
+  "module": "MDL/MD2/MD3",
+  "applies": "write",
+  "engine": [
+   "18005a140"
+  ]
+ },
+ {
+  "name": "-md3tag",
+  "help": "-md3tag <string> - sets default md3 tag name.",
+  "module": "MDL/MD2/MD3",
+  "applies": "write",
+  "engine": [
+   "180050250",
+   "180052330",
+   "18010f1d0"
+  ]
+ },
+ {
+  "name": "-md3tbone",
+  "help": "-md3tbone <string1> <string2> - md3 tag string2 from bone string1.",
+  "module": "MDL/MD2/MD3",
+  "applies": "write",
+  "engine": [
+   "1800b4040"
+  ]
+ },
+ {
+  "name": "-ff7weapon",
+  "help": "-ff7weapon # - only export this weapon model (0-15) and not all.",
+  "module": "MDL/MD2/MD3",
+  "applies": "load",
+  "engine": [
+   "1800a6610"
+  ]
+ },
+ {
+  "name": "-ff7weaponbone",
+  "help": "-ff7weaponbone # - attach the weapon model(s) to this bone number.",
+  "module": "MDL/MD2/MD3",
+  "applies": "load",
+  "engine": [
+   "1800a6610"
+  ]
+ },
+ {
+  "name": "-ff7weaponrot",
+  "help": "-ff7weaponrot # # # - transform weapon(s) by given angles.",
+  "module": "MDL/MD2/MD3",
+  "applies": "load",
+  "engine": [
+   "1800a6610"
+  ]
+ },
+ {
+  "name": "-ff7weapontrans",
+  "help": "-ff7weapontrans # # # - transform weapon(s) by given offset.",
+  "module": "MDL/MD2/MD3",
+  "applies": "load",
+  "engine": [
+   "1800a4310"
+  ]
+ },
+ {
+  "name": "-ff7batch",
+  "help": "-ff7batch - batches vertex color surfaces into one, using bone weights.",
+  "module": "MDL/MD2/MD3",
+  "applies": "load",
+  "engine": []
+ },
+ {
+  "name": "-ff7pot",
+  "help": "-ff7pot - resizes output tim->png textures to power of two.",
+  "module": "MDL/MD2/MD3",
+  "applies": "load",
+  "engine": [
+   "180021eb0"
+  ]
+ },
+ {
+  "name": "-ff7notrim",
+  "help": "-ff7notrim - do not eliminate overlapping triangles.",
+  "module": "MDL/MD2/MD3",
+  "applies": "load",
+  "engine": [
+   "1800a3710"
+  ]
+ },
+ {
+  "name": "-ff7texnudge",
+  "help": "-ff7texnudge # - nudges textured surfaces by # units along normal.",
+  "module": "MDL/MD2/MD3",
+  "applies": "load",
+  "engine": []
+ },
+ {
+  "name": "-ff7boneremap",
+  "help": "-ff7boneremap # # - remaps bone index # to second #.",
+  "module": "MDL/MD2/MD3",
+  "applies": "load",
+  "engine": []
+ },
+ {
+  "name": "-ff8animscale",
+  "help": "-ff8animscale - use scales in animation data.",
+  "module": "MDL/MD2/MD3",
+  "applies": "load",
+  "engine": [
+   "1800a8a60"
+  ]
+ },
+ {
+  "name": "-mpo3ds",
+  "help": "-mpo3ds - use 3ds-specific header for mpo export.",
+  "module": "MDL/MD2/MD3",
+  "applies": "write",
+  "engine": [
+   "18001d670"
+  ]
+ },
+ {
+  "name": "-gmononorm",
+  "help": "-gmononorm - ignores gmo normals.",
+  "module": "MDL/MD2/MD3",
+  "applies": "load",
+  "engine": [
+   "1800ab3f0"
+  ]
+ },
+ {
+  "name": "-gmogroup",
+  "help": "-gmogroup - groups gmo surfaces by material.",
+  "module": "MDL/MD2/MD3",
+  "applies": "load",
+  "engine": []
+ },
+ {
+  "name": "-gmobasepose",
+  "help": "-gmobasepose - gmo base pose export.",
+  "module": "MDL/MD2/MD3",
+  "applies": "load",
+  "engine": [
+   "1800ab3f0",
+   "1800ac0c0"
+  ]
+ },
+ {
+  "name": "-gmokeeptexnames",
+  "help": "-gmokeeptexnames - keep original texture names.",
+  "module": "MDL/MD2/MD3",
+  "applies": "load",
+  "engine": [
+   "1800acc50"
+  ]
+ },
+ {
+  "name": "-sc5altfile",
+  "help": "-sc5altfile - force alt file load.",
+  "module": "Dreamcast Ninja Formats",
+  "applies": "load",
+  "engine": [
+   "1800e93a0"
+  ]
+ },
+ {
+  "name": "-smdomittexpath",
+  "help": "-smdomittexpath - omit assets/textures/ path for smd materials.",
+  "module": "Dreamcast Ninja Formats",
+  "applies": "write",
+  "engine": [
+   "1800e4f50"
+  ]
+ },
+ {
+  "name": "-smdoldtexexportnaming",
+  "help": "-smdoldtexexportnaming - include path/etc. in smd material name.",
+  "module": "Dreamcast Ninja Formats",
+  "applies": "write",
+  "engine": [
+   "1800e5a00"
+  ]
+ },
+ {
+  "name": "-smdoldparsing",
+  "help": "-smdoldparsing - old-style parsing.",
+  "module": "Dreamcast Ninja Formats",
+  "applies": "load",
+  "engine": [
+   "1800e56d0"
+  ]
+ },
+ {
+  "name": "-smduseactualmatname",
+  "help": "-smduseactualmatname - use real mtl name on export, not diffuse.",
+  "module": "Dreamcast Ninja Formats",
+  "applies": "write",
+  "engine": [
+   "1800e5a00"
+  ]
+ },
+ {
+  "name": "-smdnonorm",
+  "help": "-smdnonorm - ignore smd normals.",
+  "module": "Dreamcast Ninja Formats",
+  "applies": "load",
+  "engine": [
+   "1800e4f50"
+  ]
+ },
+ {
+  "name": "-smdmultiseq",
+  "help": "-smdmultiseq - export sequences as multiple smd files.",
+  "module": "Dreamcast Ninja Formats",
+  "applies": "write",
+  "engine": [
+   "1800e4010"
+  ]
+ },
+ {
+  "name": "-smdmeshnodes",
+  "help": "-smdmeshnodes - create nodes for mesh containers.",
+  "module": "Dreamcast Ninja Formats",
+  "applies": "write",
+  "engine": [
+   "1800e5a00"
+  ]
+ },
+ {
+  "name": "-srcmdlnovmt",
+  "help": "-srcmdlnovmt - don't attempt to load vmt files for textures.",
+  "module": "Source MDL",
+  "applies": "load",
+  "engine": [
+   "1800bc8a0"
+  ]
+ },
+ {
+  "name": "-srcmdlpbr",
+  "help": "-srcmdlpbr - force PBR shading model on materials.",
+  "module": "Source MDL",
+  "applies": "load",
+  "engine": [
+   "1800bc8a0"
+  ]
+ },
+ {
+  "name": "-srcmdlforcebmap",
+  "help": "-srcmdlforcebmap - force use of bonemap if present.",
+  "module": "Source MDL",
+  "applies": "load",
+  "engine": [
+   "1800bd020"
+  ]
+ },
+ {
+  "name": "-srcmdllod",
+  "help": "-srcmdllod # - load lod #. default 0.",
+  "module": "Source MDL",
+  "applies": "load",
+  "engine": [
+   "1800bd020"
+  ]
+ },
+ {
+  "name": "-capmodln1",
+  "help": "-capmodln1 - ignore everything except lod -1 objects.",
+  "module": "DMC4/RE5/LP Model",
+  "applies": "load",
+  "engine": [
+   "18009ce70"
+  ]
+ },
+ {
+  "name": "-isokeepsemi",
+  "help": "-isokeepsemi - keeps semicolon for version part of filename.",
+  "module": "DMC4/RE5/LP Model",
+  "applies": "extract",
+  "engine": [
+   "180085520"
+  ]
+ },
+ {
+  "name": "-isoxdvdscan",
+  "help": "-isoxdvdscan - tell the iso handler to scan the image for xdvdfs.",
+  "module": "DMC4/RE5/LP Model",
+  "applies": "extract",
+  "engine": [
+   "180085520"
+  ]
+ },
+ {
+  "name": "-disposable",
+  "help": "-disposable - sets disposable instance flag for output rdm.",
+  "module": "DMC4/RE5/LP Model",
+  "applies": "write",
+  "engine": [
+   "1800ddda0"
+  ]
+ },
+ {
+  "name": "-vertilv",
+  "help": "-vertilv - output special interleaved vertex format.",
+  "module": "DMC4/RE5/LP Model",
+  "applies": "write",
+  "engine": [
+   "1800ddda0",
+   "18010e680"
+  ]
+ },
+ {
+  "name": "-vertilvlm",
+  "help": "-vertilvlm - no color/normal for interleaved lightmapped surfs.",
+  "module": "DMC4/RE5/LP Model",
+  "applies": "write",
+  "engine": [
+   "18010e680"
+  ]
+ },
+ {
+  "name": "-3dsnotex",
+  "help": "-3dsnotex - no texture loading.",
+  "module": "DMC4/RE5/LP Model",
+  "applies": "load",
+  "engine": [
+   "180096c00"
+  ]
+ },
+ {
+  "name": "-3dsnotproc",
+  "help": "-3dsnotproc - no material-based texture processing.",
+  "module": "DMC4/RE5/LP Model",
+  "applies": "load",
+  "engine": [
+   "180096c00",
+   "180097490"
+  ]
+ },
+ {
+  "name": "-3dsnocconv",
+  "help": "-3dsnocconv - don't convert material colors to linear space.",
+  "module": "DMC4/RE5/LP Model",
+  "applies": "load",
+  "engine": [
+   "180092b30",
+   "180096c00"
+  ]
+ },
+ {
+  "name": "-3dsnoanim",
+  "help": "-3dsnoanim - don't parse animation data.",
+  "module": "DMC4/RE5/LP Model",
+  "applies": "load",
+  "engine": [
+   "180095470",
+   "180095730",
+   "1800959f0"
+  ]
+ },
+ {
+  "name": "-3dsnosmooth",
+  "help": "-3dsnosmooth - don't calculate normals from smoothing groups.",
+  "module": "DMC4/RE5/LP Model",
+  "applies": "load",
+  "engine": []
+ },
+ {
+  "name": "-3dsanimrange",
+  "help": "-3dsanimrange - only evaluate frames for file's anim range.",
+  "module": "DMC4/RE5/LP Model",
+  "applies": "load",
+  "engine": []
+ },
+ {
+  "name": "-3dsnoreadcam",
+  "help": "-3dsnoreadcam - don't read camera/target/light/etc. transforms/data.",
+  "module": "DMC4/RE5/LP Model",
+  "applies": "load",
+  "engine": [
+   "180098340"
+  ]
+ },
+ {
+  "name": "-3dsdischid",
+  "help": "-3dsdischid - discard hidden meshes.",
+  "module": "DMC4/RE5/LP Model",
+  "applies": "load",
+  "engine": []
+ },
+ {
+  "name": "-3dsnoease",
+  "help": "-3dsnoease - don't apply ease in/out to key interpolation.",
+  "module": "DMC4/RE5/LP Model",
+  "applies": "load",
+  "engine": [
+   "180098340"
+  ]
+ },
+ {
+  "name": "-3dsforcelerp",
+  "help": "-3dsforcelerp - force linear interpolation of animation curves.",
+  "module": "DMC4/RE5/LP Model",
+  "applies": "load",
+  "engine": [
+   "180098340"
+  ]
+ },
+ {
+  "name": "-objmtl",
+  "help": "-objmtl - enables export of mtl file with the obj.",
+  "module": "WaveFront OBJ",
+  "applies": "write",
+  "engine": [
+   "1800cbad0"
+  ]
+ },
+ {
+  "name": "-ddsati2nonorm",
+  "help": "-ddsati2nonorm - don't derive+renormalize when decoding DXT ATI2/BC5.",
+  "module": "WaveFront OBJ",
+  "applies": "load",
+  "engine": [
+   "18001a2f0",
+   "180059b00"
+  ]
+ },
+ {
+  "name": "-ddsnohdr",
+  "help": "-ddsnohdr - don't write HDR foramts via fourcc-DX10.",
+  "module": "WaveFront OBJ",
+  "applies": "write",
+  "engine": [
+   "180017c90"
+  ]
+ },
+ {
+  "name": "-tprnormaltex",
+  "help": "-tprnormaltex - attempt to auto-assign normal maps.",
+  "module": "DOAX2/NG2 Model",
+  "applies": "load",
+  "engine": [
+   "1800eb930"
+  ]
+ },
+ {
+  "name": "-ff13cclamp",
+  "help": "-ff13cclamp # - hdr color scale clamp. default 1.5.",
+  "module": "FF13",
+  "applies": "load",
+  "engine": [
+   "1800f0dc0"
+  ]
+ },
+ {
+  "name": "-ff13cscale",
+  "help": "-ff13cscale # - hdr color scale. default 1.0.",
+  "module": "FF13",
+  "applies": "load",
+  "engine": [
+   "1800f0dc0"
+  ]
+ },
+ {
+  "name": "-ff13ascale",
+  "help": "-ff13ascale - if invoked, enables ff13 anim scale.",
+  "module": "FF13",
+  "applies": "load",
+  "engine": [
+   "1800f6f00"
+  ]
+ },
+ {
+  "name": "-ff13mgamma",
+  "help": "-ff13mgamma - enables gamma correct lighting on ff13 materials.",
+  "module": "FF13",
+  "applies": "load",
+  "engine": [
+   "1800f6f00"
+  ]
+ },
+ {
+  "name": "-pngpal",
+  "help": "-pngpal - prefer paletted png output, if palette provided.",
+  "module": "PNG Image",
+  "applies": "write",
+  "engine": [
+   "18001e6b0",
+   "1800b92e0"
+  ]
+ }
+]

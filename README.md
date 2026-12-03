@@ -107,8 +107,9 @@ same bytes as openoesis' Rust, more slowly (see Performance).
 
 # Built-in options
 
-Noesis' own command-line options that noesis_py applies (as openoesis; its `docs/differences.md`
-lists all 176 with where Noesis applies each):
+Noesis' own command-line options that noesis_py applies, ported from openoesis.
+[docs/options.md](docs/options.md) lists all 176 options of Noesis' help, with where Noesis applies
+each and whether noesis_py does:
 
 - the export pass (Noesis' model pass, only when converting with `-o`, never for the preview):
   `-scale`, `-rotate`, `-posoffset`, `-flipax`, `-flipuv`, `-flipuvidx`, `-flipuv1m`,
@@ -246,7 +247,8 @@ screenshots. The window title is the file's name.
 - morph playback in the preview (meshes have their morph frames, writers export them)
 - the tools menu (plugins' tools register, but there is no UI to run them)
 - Noesis' other built-in options (decimation, index/strip ordering, toon shells, vertex bones,
-  bone maps, ...) and its native formats that have no Python plugin
+  bone maps, ...; see [docs/options.md](docs/options.md)) and its native formats that have no
+  Python plugin
 
 # Configuration
 
