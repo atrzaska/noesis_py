@@ -8,9 +8,18 @@ list of values). This gathers them for the command line (NoesisApplication.optio
 new module only has to be listed in MODULES.
 """
 import importlib
+import json
+import os
 
 # modules of the openoesis package (lib/openoesis); a missing one is skipped
 MODULES = ("texexport", "exportpass", "imageopts", "fmtopts", "rpgopts", "sessionopts", "previewopts")
+# Noesis' help lines (noesis.dll 18003af40), from openoesis' docs/noesis_options.json
+HELP_FILE = os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "..", "docs", "noesis_options.json")
+# help lines of the options the engine registers but its help leaves out
+EXTRA_HELP = {
+    "-notex_internal": "-notex_internal - skip texture exports, except for formats that store their own.",
+    "-imgoutex": "-imgoutex <ext> - extension of the exported textures (replaces .dds/.png/.tga).",
+}
 # the note of every option of a module without its own
 DEFAULT_NOTES = {"texexport": "on export", "exportpass": "on export"}
 
@@ -50,4 +59,26 @@ def notes():
         default = DEFAULT_NOTES.get(m.__name__.rsplit(".", 1)[1], "applied")
         own = getattr(m, "NOTES", {})
         out.update({o: own.get(o, default) for o in m.OPTIONS})
+    return out
+
+
+def helpLines():
+    """[(heading, [(help line, applied)])]: every option of Noesis' help, in its order and
+    under its headings ("" for the general list), with whether noesis_py applies it; the
+    applied options its help leaves out last, under "Not in Noesis' help"."""
+    applied = options()
+    try:
+        with open(HELP_FILE, encoding="utf-8") as f:
+            rows = json.load(f)
+    except OSError:
+        rows = []
+    out, listed = [], set()
+    for r in rows:
+        if not out or out[-1][0] != r["module"]:
+            out.append((r["module"], []))
+        out[-1][1].append((r["help"], r["name"] in applied))
+        listed.add(r["name"])
+    rest = [(EXTRA_HELP.get(o, o), True) for o in applied if o not in listed]
+    if rest:
+        out.append(("Not in Noesis' help", rest))
     return out

@@ -46,7 +46,7 @@ the preview's text is rendered in Python and numpy, with the fonts bundled in `l
     noesis model.pmx -pmxvmd motion.vmd    # plugin options (noesis.addOption)
     noesis model.pmx -o model.mqo          # convert with the writer for the output extension
     noesis --plugins ~/my_plugins model.bin  # extra plugin folder (repeatable), searched first
-    noesis --help                          # usage and every option the plugins registered
+    noesis --help                          # usage, every Noesis option (unimplemented ones marked) and the plugins' options
     noesis model.pmx -pmxvmd m.vmd --frame 600   # start paused at animation frame 600
     noesis model.stl -smoothnorm 0.1       # Noesis' -smoothnorm: smooth vertex normals (0.1 unit tolerance)
     noesis model.stl -rotate 90 0 0 -o out.stl   # Noesis' export pass: -scale, -rotate, -posoffset, -flipax, -flipuv, -recenter, ...

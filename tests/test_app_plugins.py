@@ -24,3 +24,21 @@ def test_help_lists_plugin_options(capsys):
     assert app.NoesisApplication().run(["--help"]) == 0
     out = capsys.readouterr().out
     assert "--plugins DIR" in out and "--help" in out
+
+
+def test_help_lists_every_noesis_option(capsys):
+    """--help lists every option of Noesis' help (docs/noesis_options.json), the ones noesis_py
+    doesn't apply marked, and the applied ones its help leaves out."""
+    import json
+    from openoesis import builtin_options
+
+    assert app.NoesisApplication().run(["--help"]) == 0
+    out = capsys.readouterr().out
+    rows = json.load(open(builtin_options.HELP_FILE, encoding="utf-8"))
+    applied = builtin_options.options()
+    for r in rows:
+        line = "  " + r["help"] + ("" if r["name"] in applied else "  [not implemented]") + "\n"
+        assert line in out, r["name"]
+    assert out.count("[not implemented]") == sum(r["name"] not in applied for r in rows)
+    for o in ("-notex_internal", "-imgoutex"):
+        assert "  " + o + " " in out
