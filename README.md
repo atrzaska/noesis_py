@@ -6,8 +6,16 @@ http://richwhitehouse.com/index.php?content=inc_projects.php&showproject=91
 
 Noesis is a tool for previewing and converting between hundreds of model, image, and animation formats. It utilizes a robust plugin system, with support for native extension modules and Python scripts. The plugin/script API features hundreds of functions and interfaces which assist in developing new formats, tools, and visualization aids. Noesis also features processing, conversion, and visualization options for many different types of volume data, including medical imaging formats such as Analyze 7.5, NifTI-1, and DICOM.
 
-![Screenshot](/screenshots/screenshot.png?raw=true)
-On a screenshot you can see a PMX model loaded with `fmt_MikuMikuDance_pmx.py` noesis plugin.
+![A PMX model dancing to a VMD motion](/screenshots/miku_dance.jpg?raw=true)
+A PMX model (Tda式初音ミクV4X) with a VMD dance through the `fmt_MikuMikuDance_pmx.py` plugin,
+per-pixel lighting with normal and specular maps, shadows on (key 2); rendered offscreen (the
+camera turned a little from the default front view) like:
+
+    noesis model.pmx -pmxvmd dance.vmd --frame 900 --shadows --screenshot shot.png
+
+![CesiumMan, a skinned glTF walk cycle](/screenshots/cesium.jpg?raw=true)
+A glTF model (CesiumMan, from Khronos' glTF sample models, by Cesium, CC BY 4.0) mid-walk: the
+glTF plugin's skeleton and animation, skinned on the GPU.
 
 # Dependencies
 
